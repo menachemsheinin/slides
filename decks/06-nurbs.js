@@ -813,6 +813,266 @@ window.DECKS["06-nurbs"] = {
     },
     {
       "type": "canvas",
+      "title": "NURBS surfaces",
+      "bg": "#FFFFFF",
+      "items": [
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image18.png",
+          "alt": "Picture 6",
+          "fit": "cover",
+          "bg": "",
+          "x": 799,
+          "y": 143,
+          "w": 1077,
+          "h": 538
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image19.png",
+          "alt": "Picture 4",
+          "fit": "cover",
+          "bg": "",
+          "x": 102,
+          "y": 672,
+          "w": 579,
+          "h": 366
+        },
+        {
+          "kind": "text",
+          "text": "NURBS surfaces",
+          "x": 9,
+          "y": 10,
+          "w": 1067,
+          "h": 160,
+          "size": 132,
+          "bold": "1",
+          "color": "#0A0A0A",
+          "align": "center",
+          "font": "he",
+          "lh": 1.2,
+          "list": "",
+          "link": ""
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "type": "canvas",
+      "title": "Mesh",
+      "bg": "#FFFFFF",
+      "items": [
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image25.jpg",
+          "alt": "Picture 4",
+          "fit": "cover",
+          "bg": "",
+          "x": 10,
+          "y": 645,
+          "w": 798,
+          "h": 435
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image26.jpg",
+          "alt": "Picture 14",
+          "fit": "cover",
+          "bg": "",
+          "x": 808,
+          "y": 63,
+          "w": 572,
+          "h": 572
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image27.png",
+          "alt": "Picture 16",
+          "fit": "cover",
+          "bg": "",
+          "x": 1432,
+          "y": 163,
+          "w": 405,
+          "h": 435
+        },
+        {
+          "kind": "text",
+          "text": "Mesh",
+          "x": -263,
+          "y": 10,
+          "w": 1067,
+          "h": 160,
+          "size": 132,
+          "bold": "1",
+          "color": "#0A0A0A",
+          "align": "center",
+          "font": "he",
+          "lh": 1.2,
+          "list": "",
+          "link": ""
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "type": "canvas",
+      "title": "Nurbs VS Mesh",
+      "bg": "#FFFFFF",
+      "items": [
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image32-rot90.jpg",
+          "alt": "Picture 8",
+          "fit": "cover",
+          "bg": "",
+          "x": 1188,
+          "y": -54,
+          "w": 504,
+          "h": 1197
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image33.png",
+          "alt": "Picture 10",
+          "fit": "cover",
+          "bg": "",
+          "x": 134,
+          "y": 529,
+          "w": 850,
+          "h": 416
+        },
+        {
+          "kind": "shape",
+          "shape": "path",
+          "path": "M0 0 H100 V100 H0 Z",
+          "vw": 100,
+          "vh": 100,
+          "fill": "",
+          "stroke": "#000000",
+          "sw": 2,
+          "flip": "",
+          "rot": 0,
+          "x": 82,
+          "y": 502,
+          "w": 884,
+          "h": 471
+        },
+        {
+          "kind": "text",
+          "text": "Nurbs VS Mesh",
+          "x": -516,
+          "y": -4,
+          "w": 1755,
+          "h": 166,
+          "size": 88,
+          "bold": "1",
+          "color": "#000000",
+          "align": "center",
+          "font": "he",
+          "lh": 1.2,
+          "list": "",
+          "link": "",
+          "valign": "middle"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "type": "canvas",
+      "title": "Nurbs VS Mesh",
+      "bg": "#FFFFFF",
+      "items": [
+        {
+          "kind": "text",
+          "text": "Nurbs VS Mesh",
+          "x": -516,
+          "y": -4,
+          "w": 1755,
+          "h": 166,
+          "size": 88,
+          "bold": "1",
+          "color": "#000000",
+          "align": "center",
+          "font": "he",
+          "lh": 1.2,
+          "list": "",
+          "link": "",
+          "valign": "middle"
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image34.jpg",
+          "alt": "Picture 2",
+          "fit": "cover",
+          "bg": "",
+          "x": 30,
+          "y": 579,
+          "w": 594,
+          "h": 424
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image35.jpg",
+          "alt": "תמונה 4",
+          "fit": "cover",
+          "bg": "",
+          "x": 837,
+          "y": 13,
+          "w": 1068,
+          "h": 1060
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "type": "canvas",
+      "title": "Nurbs VS Mesh",
+      "bg": "#FFFFFF",
+      "items": [
+        {
+          "kind": "text",
+          "text": "Nurbs VS Mesh",
+          "x": -516,
+          "y": -4,
+          "w": 1755,
+          "h": 166,
+          "size": 88,
+          "bold": "1",
+          "color": "#000000",
+          "align": "center",
+          "font": "he",
+          "lh": 1.2,
+          "list": "",
+          "link": "",
+          "valign": "middle"
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image36.jpg",
+          "alt": "Picture 4",
+          "fit": "cover",
+          "bg": "",
+          "x": 60,
+          "y": 106,
+          "w": 1800,
+          "h": 974
+        },
+        {
+          "kind": "image",
+          "src": "assets/img/u-3d-computer/image37.jpg",
+          "alt": "Picture 2",
+          "fit": "cover",
+          "bg": "",
+          "x": 1668,
+          "y": 1276,
+          "w": 721,
+          "h": 230
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "type": "canvas",
       "title": "CATIA",
       "bg": "#FFFFFF",
       "items": [
