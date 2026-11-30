@@ -12,6 +12,13 @@
   let selItem = -1, lastSel = -1; // רכיב נבחר בשקף חופשי
   let selSet = new Set(); // בחירה מרובה (Shift או מסגרת). בתוקף רק כשיש בה יותר מרכיב אחד והרכיב הראשי (selItem) בתוכה
   const clone = (o) => JSON.parse(JSON.stringify(o));
+  let cropI = -1; // אינדקס תמונה במצב חיתוך
+  let slSel = new Set(); // בחירה מרובה של שקפים ברשימה (Ctrl / Shift)
+  // הפוקוס נקבע בשלב הלכידה: גרירת רכיבים בתצוגה עוצרת את הבועה ולכן לא מספיק מאזין על המכל
+  document.addEventListener('mousedown', (e) => { listActive = !!(e.target.closest && e.target.closest('.ed-list')); }, true);
+  let listActive = false; // הפוקוס האחרון ברשימת השקפים: Ctrl+C / Ctrl+V פועלים על שקפים ולא על רכיבים
+  const SLIDE_CLIP_KEY = 'slides-editor-slide-clip';
+  const CLIP_MARK = '[slides-items]'; // נכתב ללוח המערכת בהעתקה פנימית, כדי להבדיל בינה לבין טקסט שהועתק מבחוץ
   function setSel(list, primary) { selSet = new Set(list); selItem = list.length ? (primary != null ? primary : list[list.length - 1]) : -1; }
   function multiList() {
     const s = deck && deck.slides[sel];
@@ -34,27 +41,53 @@
   const btnRedo = h('button', { title: 'שחזור (Ctrl+Y)', onclick: () => redo() }, '↷ שחזר');
   const btnSave = h('button', { class: 'primary', title: 'Ctrl+S', onclick: () => save() }, 'שמור');
   const btnView = h('button', { onclick: async () => { if (dirty() && serverOk) await save(); location.href = 'deck.html?d=' + id + '#' + (sel + 1); } }, 'הצג מצגת ←');
+  // ייצוא ל-PDF / PPT: שומר, מבקש מהשרת להדפיס את המצגת בדפדפן ללא ממשק ומוריד את הקובץ
+  const exportBtn = (fmt, label) => {
+    const b = h('button', { title: 'ייצוא המצגת לקובץ ' + label + ' עם העיצוב כפי שהוא בנגן' }, 'ייצוא ' + label);
+    b.onclick = async () => {
+      if (!serverOk) { alert('ייצוא עובד רק דרך edit.bat'); return; }
+      b.disabled = true; b.textContent = 'מייצא…';
+      try {
+        if (dirty()) await save();
+        const r = await fetch('/api/export?d=' + encodeURIComponent(id) + '&fmt=' + fmt, { cache: 'no-store' });
+        if (!r.ok) { let m = r.status; try { m = (await r.json()).error; } catch (e) { /* לא JSON */ } throw new Error(m); }
+        const url = URL.createObjectURL(await r.blob());
+        const a = h('a', { href: url, download: (deck.title || id).replace(/[\\/:*?"<>|]+/g, '-') + '.' + fmt });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (e) { alert('הייצוא נכשל: ' + e.message); }
+      b.disabled = false; b.textContent = 'ייצוא ' + label;
+    };
+    return b;
+  };
+  const btnPdf = exportBtn('pdf', 'PDF'), btnPpt = exportBtn('pptx', 'PPT');
   const banner = h('div', { class: 'ed-banner' }, 'העורך עובד רק כשהאתר רץ דרך edit.bat. אפשר לראות את השקפים, אבל אי אפשר לשמור.');
   banner.hidden = true;
 
-  const listEl = h('div', { class: 'ed-items' });
+  const listEl = h('div', { class: 'ed-items', onmousedown: () => { listActive = true; } });
   const addType = h('select', {}, Object.entries(TYPES).map(([k, t]) => h('option', { value: k }, t.label)));
   const listBox = h('aside', { class: 'ed-list' },
-    h('div', { class: 'ed-head' }, 'שקפים'), listEl,
+    h('div', { class: 'ed-head' }, 'שקפים'),
+    h('div', { class: 'ed-sltools' },
+      h('button', { title: 'העתק את השקפים הנבחרים (Ctrl+לחיצה או Shift+לחיצה לבחירת כמה). אפשר להדביק גם במצגת אחרת', onclick: () => copySlides() }, 'העתק'),
+      h('button', { title: 'הדבק אחרי השקף הנבחר', onclick: () => pasteSlides() }, 'הדבק'),
+      h('button', { title: 'מחק את השקפים הנבחרים (Ctrl+לחיצה או Shift+לחיצה לבחירת כמה)', onclick: () => deleteSlides(slidePick()) }, 'מחק'),
+      h('button', { title: 'הוסף שקפים ממצגת אחרת', onclick: () => openImport() }, 'ייבא שקפים…')),
+    listEl,
     h('div', { class: 'ed-add' }, addType, h('button', { class: 'primary', onclick: () => addSlide(addType.value) }, '+ הוסף')));
 
   const pv = h('div', { class: 'pv' });
   const stage = h('div', { class: 'stage' });
   pv.append(stage);
-  const prevBox = h('div', { class: 'ed-prev' }, pv);
+  const prevBox = h('div', { class: 'ed-prev', onmousedown: () => { listActive = false; } }, pv);
   const centerBox = h('section', { class: 'ed-center' }, prevBox,
     h('div', { class: 'ed-hint' }, 'תצוגה מקדימה: כל הפריטים מוצגים. במצגת עצמה הם נחשפים בלחיצה.'));
 
-  const formBox = h('aside', { class: 'ed-form' });
+  const formBox = h('aside', { class: 'ed-form', onmousedown: () => { listActive = false; } });
 
   const top = h('header', { class: 'ed-top' },
     h('a', { href: 'index.html', onclick: (e) => { if (dirty() && !confirm('יש שינויים שלא נשמרו. לצאת בכל זאת?')) e.preventDefault(); } }, '→ כל המצגות'),
-    titleInput, status, btnUndo, btnRedo, btnSave, btnView);
+    titleInput, status, btnUndo, btnRedo, btnSave, btnPdf, btnPpt, btnView);
 
   document.body.classList.add('editor');
   document.body.append(top, banner, h('div', { class: 'ed-main' }, listBox, centerBox, formBox));
@@ -64,6 +97,7 @@
   function updateStatus(msg) {
     status.textContent = msg || (dirty() ? 'יש שינויים שלא נשמרו' : 'הכול שמור');
     status.classList.toggle('dirty', dirty());
+    scheduleDraft();
     btnSave.disabled = !serverOk;
     btnUndo.disabled = hi === 0;
     btnRedo.disabled = hi >= hist.length - 1;
@@ -83,10 +117,36 @@
     clearTimeout(snapT); snapT = setTimeout(snap, 600);
     clearTimeout(prevT); prevT = setTimeout(() => { renderPreview(); renderList(); }, 120);
   }
-  function structural() { snap(); renderAll(); }
-  function restore(i) { hi = i; selSet = new Set(); deck = JSON.parse(hist[hi]); sel = Math.min(sel, deck.slides.length - 1); titleInput.value = deck.title; renderAll(); }
+  function structural() { slSel = new Set(); snap(); renderAll(); }
+  function restore(i) { hi = i; selSet = new Set(); slSel = new Set(); deck = JSON.parse(hist[hi]); sel = Math.min(sel, deck.slides.length - 1); titleInput.value = deck.title; renderAll(); }
   function undo() { snap(); if (hi > 0) restore(hi - 1); }
   function redo() { if (hi < hist.length - 1) restore(hi + 1); }
+
+  /* ---------- טיוטה אוטומטית: שינויים שלא נשמרו נשמרים בדפדפן, ואחרי רענון או סגירה בטעות אפשר לשחזר ---------- */
+  const DRAFT_KEY = 'slides-draft-' + id;
+  let draftT = null;
+  function writeDraft() {
+    try {
+      if (deck && dirty()) localStorage.setItem(DRAFT_KEY, JSON.stringify({ t: Date.now(), json: JSON.stringify(deck) }));
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch (_) { /* אחסון חסום או מלא: מדלגים */ }
+  }
+  const scheduleDraft = () => { clearTimeout(draftT); draftT = setTimeout(writeDraft, 1500); };
+  function offerDraft() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) { /* פגום */ }
+    if (!d || !d.json || d.json === savedJSON) { try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ריק */ } return; }
+    const tm = new Date(d.t).toLocaleString('he-IL', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+    const bar = h('div', { class: 'ed-draft' }, 'נמצאו שינויים שלא נשמרו מ-' + tm + '. ',
+      h('button', { type: 'button', class: 'primary', onclick: () => {
+        deck = JSON.parse(d.json); deck.slides.forEach(window.Slides.normalize);
+        sel = Math.min(sel, deck.slides.length - 1); titleInput.value = deck.title;
+        hist = [savedJSON, JSON.stringify(deck)]; hi = 1;
+        bar.remove(); renderAll();
+      } }, 'שחזר'),
+      h('button', { type: 'button', onclick: () => { try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ריק */ } bar.remove(); } }, 'מחק טיוטה'));
+    banner.after(bar);
+  }
 
   /* ---------- שמירה והעלאה ---------- */
   async function save() {
@@ -97,6 +157,7 @@
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || r.status);
       savedJSON = JSON.stringify(deck);
+      try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ריק */ }
       updateStatus('נשמר ב-' + j.saved);
     } catch (e) {
       updateStatus('שגיאה בשמירה');
@@ -112,7 +173,7 @@
       return j.path;
     } catch (e) { alert('ההעלאה נכשלה: ' + e.message); return null; }
   }
-  addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('beforeunload', (e) => { writeDraft(); if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- פעולות על שקפים ---------- */
   function addSlide(type) {
@@ -121,8 +182,19 @@
   }
   function dupSlide(i) { deck.slides.splice(i + 1, 0, clone(deck.slides[i])); sel = i + 1; structural(); }
   function delSlide(i) {
+    const pick = slidePick();
+    if (pick.length > 1 && pick.includes(i)) return deleteSlides(pick);
     if (!confirm('למחוק את השקף? אפשר לשחזר עם ״בטל״.')) return;
     deck.slides.splice(i, 1); sel = Math.max(0, Math.min(sel, deck.slides.length - 1)); structural();
+  }
+  // מחיקת כמה שקפים נבחרים בבת אחת (אחרי אישור). תמיד נשאר לפחות שקף אחד
+  function deleteSlides(list) {
+    if (list.length >= deck.slides.length) { alert('אי אפשר למחוק את כל השקפים. אפשר להשאיר שקף אחד לפחות.'); return; }
+    if (!confirm('למחוק ' + list.length + ' שקפים? אפשר לשחזר עם ״בטל״.')) return;
+    const set = new Set(list);
+    deck.slides = deck.slides.filter((_, i) => !set.has(i));
+    sel = Math.max(0, Math.min(list[0], deck.slides.length - 1));
+    structural();
   }
   function moveSlide(i, d) {
     const j = i + d;
@@ -149,7 +221,8 @@
     try { window.Slides.render(s).forEach((n) => el.append(n)); } catch (e) { /* שקף שבור: ממוזער ריק */ }
     // מסגרות וידאו לא נטענות בממוזער
     el.querySelectorAll('iframe, video').forEach((n) => n.replaceWith(h('div', { class: 'vid-empty' }, '▶')));
-    el.querySelectorAll('[data-step]').forEach((e) => e.classList.add('on'));
+    el.querySelectorAll('[data-step]').forEach((e) => { e.classList.add('on'); if (e.dataset.stepoff !== undefined) e.style.opacity = '.35'; });
+    el.querySelectorAll('[data-at]').forEach((e) => { e.classList.add('on'); if (e.dataset.off !== undefined) e.style.opacity = '.35'; });
     st.append(el);
     return h('div', { class: 'th' }, st);
   }
@@ -164,8 +237,83 @@
     return tpl.cloneNode(true);
   }
 
+  /* העתקה והדבקה של שקפים (גם בין מצגות: דרך localStorage), וייבוא ממצגת אחרת */
+  function slidePick() { return slSel.size > 1 && slSel.has(sel) ? [...slSel].sort((a, b) => a - b) : [sel]; }
+  function copySlides() {
+    const list = slidePick();
+    try { localStorage.setItem(SLIDE_CLIP_KEY, JSON.stringify({ from: id, slides: list.map((i) => clone(deck.slides[i])) })); }
+    catch (_) { alert('ההעתקה נכשלה: אין גישה לאחסון הדפדפן'); return; }
+    clip = null; try { localStorage.removeItem(CLIP_KEY); } catch (_) { /* ריק */ } // ההעתקה האחרונה (שקפים או רכיבים) היא זו שמודבקת
+    try { navigator.clipboard.writeText(CLIP_MARK).catch(() => {}); } catch (_) { /* אין גישה ללוח */ }
+    updateStatus('הועתקו ' + list.length + ' שקפים');
+  }
+  function insertSlides(arr, at) {
+    const fresh = arr.map((s) => { const c = clone(s); window.Slides.normalize(c); return c; });
+    deck.slides.splice(at, 0, ...fresh);
+    sel = at;
+    snap();
+    slSel = fresh.length > 1 ? new Set(fresh.map((_, k) => at + k)) : new Set();
+    renderAll();
+  }
+  function pasteSlides() {
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(SLIDE_CLIP_KEY) || 'null'); } catch (_) { /* ריק */ }
+    if (!c || !c.slides || !c.slides.length) { alert('אין שקפים מועתקים. סמנו שקפים ולחצו ״העתק״.'); return; }
+    insertSlides(c.slides, Math.max(...slidePick()) + 1);
+  }
+  function loadScript(src) {
+    return new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();
+      s.onload = ok; s.onerror = () => fail(new Error('הטעינה נכשלה: ' + src));
+      document.head.append(s);
+    });
+  }
+  async function openImport() {
+    const body = h('div', { class: 'imp-body' }, 'טוען…');
+    const ov = h('div', { class: 'imp-ov', onclick: (e) => { if (e.target === ov) ov.remove(); } },
+      h('div', { class: 'imp-box' }, h('div', { class: 'imp-top' }, h('b', {}, 'ייבוא שקפים ממצגת אחרת'), h('button', { onclick: () => ov.remove() }, 'סגור ✕')), body));
+    document.body.append(ov);
+    try {
+      await loadScript('decks/manifest.js');
+      const decks = (window.MANIFEST || []).filter((m) => m.id && m.id !== id).sort((a, b) => (a.group === 'unsorted') - (b.group === 'unsorted'));
+      body.replaceChildren(h('div', { class: 'imp-decks' }, ...decks.map((m) =>
+        h('button', { class: 'imp-deck', onclick: () => showDeck(m) }, h('b', {}, m.group === 'unsorted' ? 'לא ממוין' : 'מפגש ' + m.n), ' ' + m.title + (m.desc && m.group === 'unsorted' ? ' · ' + m.desc : '')))));
+      if (!decks.length) body.textContent = 'אין מצגות אחרות.';
+    } catch (e) { body.textContent = e.message; }
+
+    async function showDeck(m) {
+      body.textContent = 'טוען…';
+      try { await loadScript('decks/' + m.id + '.js'); } catch (e) { body.textContent = e.message; return; }
+      const src = window.DECKS && window.DECKS[m.id];
+      if (!src) { body.textContent = 'המצגת לא נמצאה'; return; }
+      const slides = clone(src.slides);
+      slides.forEach(window.Slides.normalize);
+      const picked = new Set();
+      const add = h('button', { class: 'primary', onclick: () => {
+        const arr = [...picked].sort((a, b) => a - b).map((i) => slides[i]);
+        if (!arr.length) return;
+        ov.remove();
+        insertSlides(arr, sel + 1);
+      } }, '');
+      const upd = () => { add.textContent = 'הוסף ' + picked.size + ' שקפים אחרי שקף ' + (sel + 1); add.disabled = !picked.size; };
+      const cards = slides.map((s, i) => {
+        const card = h('div', { class: 'imp-card', onclick: () => { if (picked.has(i)) picked.delete(i); else picked.add(i); card.classList.toggle('on', picked.has(i)); upd(); } },
+          thumbFor(s), h('div', { class: 'cap' }, h('b', {}, i + 1), ' ' + (window.Slides.titleOf(s) || (TYPES[s.type] || {}).label || '')));
+        return card;
+      });
+      const setAll = (on) => { cards.forEach((c, i) => { c.classList.toggle('on', on); on ? picked.add(i) : picked.delete(i); }); upd(); };
+      body.replaceChildren(
+        h('div', { class: 'imp-bar' }, h('button', { onclick: () => openImport.again() }, '→ חזרה'), h('b', {}, src.title),
+          h('button', { onclick: () => setAll(true) }, 'בחר הכול'), h('button', { onclick: () => setAll(false) }, 'נקה'), add),
+        h('div', { class: 'imp-grid' }, ...cards));
+      upd();
+    }
+    openImport.again = () => { ov.remove(); openImport(); };
+  }
+
   /* גרירה לסידור מחדש */
-  let dragFrom = null;
+  let dragFrom = null, dragMulti = null; // dragMulti: רשימת אינדקסים כשגוררים כמה שקפים ביחד
   const SLIDE_MIME = 'application/x-slide-index';
   function clearMarks() { listEl.querySelectorAll('.drop-before, .drop-after').forEach((e) => e.classList.remove('drop-before', 'drop-after')); }
   function reorder(from, insertAt) {
@@ -176,6 +324,21 @@
     sel = insertAt;
     structural();
   }
+  // הזזת כמה שקפים נבחרים כגוש אחד לפני המקום insertAt (אינדקס לפני ההוצאה), בלי לשנות את הסדר ביניהם
+  function reorderMany(list, insertAt) {
+    const set = new Set(list);
+    const moved = list.map((i) => deck.slides[i]);
+    const before = list.filter((i) => i < insertAt).length;
+    const rest = deck.slides.filter((_, i) => !set.has(i));
+    const at = insertAt - before;
+    rest.splice(at, 0, ...moved);
+    if (rest.every((s, i) => s === deck.slides[i])) return;
+    deck.slides = rest;
+    sel = at;
+    snap();
+    slSel = moved.length > 1 ? new Set(moved.map((_, k) => at + k)) : new Set();
+    renderAll();
+  }
   function autoScroll(e) {
     const r = listEl.getBoundingClientRect();
     if (e.clientY < r.top + 50) listEl.scrollTop -= 14;
@@ -185,15 +348,23 @@
   function renderList() {
     listEl.replaceChildren(...deck.slides.map((s, i) => {
       const on = i === sel;
-      const row = h('div', { class: 'it' + (on ? ' on' : ''), draggable: 'true', title: 'גררו כדי לשנות מקום', onclick: () => { sel = i; renderAll(); } },
+      const multi = slSel.size > 1 && slSel.has(i) && !on;
+      const row = h('div', { class: 'it' + (on ? ' on' : '') + (multi ? ' multi' : ''), draggable: 'true', title: 'גררו כדי לשנות מקום (גם כמה שקפים נבחרים ביחד). Ctrl+לחיצה או Shift+לחיצה לבחירת כמה שקפים',
+        onclick: (e) => {
+          if (e.ctrlKey || e.metaKey) { const cur = new Set(slSel.size ? slSel : [sel]); if (cur.has(i)) cur.delete(i); else cur.add(i); slSel = cur; sel = i; }
+          else if (e.shiftKey) { const a = Math.min(sel, i), b = Math.max(sel, i); slSel = new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k)); }
+          else { slSel = new Set(); sel = i; }
+          renderAll();
+        } },
         h('b', {}, i + 1),
         h('div', { class: 'tw' }, thumbFor(s),
           h('div', { class: 'tt' }, window.Slides.titleOf(s) || (TYPES[s.type] || {}).label || '')));
       row.addEventListener('dragstart', (e) => {
         dragFrom = i; e.dataTransfer.setData(SLIDE_MIME, String(i)); e.dataTransfer.effectAllowed = 'move';
-        setTimeout(() => row.classList.add('dragging'), 0);
+        dragMulti = slSel.size > 1 && slSel.has(i) && slSel.has(sel) ? slidePick() : null;
+        setTimeout(() => { (dragMulti ? [...listEl.children].filter((_, k) => dragMulti.includes(k)) : [row]).forEach((r) => r.classList.add('dragging')); }, 0);
       });
-      row.addEventListener('dragend', () => { dragFrom = null; clearMarks(); row.classList.remove('dragging'); });
+      row.addEventListener('dragend', () => { dragFrom = null; dragMulti = null; clearMarks(); listEl.querySelectorAll('.dragging').forEach((r) => r.classList.remove('dragging')); });
       row.addEventListener('dragover', (e) => {
         if (dragFrom == null) return;
         e.preventDefault(); e.dataTransfer.dropEffect = 'move';
@@ -206,12 +377,13 @@
         if (dragFrom == null) return;
         e.preventDefault(); e.stopPropagation();
         const r = row.getBoundingClientRect();
-        const from = dragFrom; dragFrom = null; clearMarks();
-        reorder(from, i + (e.clientY > r.top + r.height / 2 ? 1 : 0));
+        const from = dragFrom, multi = dragMulti; dragFrom = null; dragMulti = null; clearMarks();
+        const at = i + (e.clientY > r.top + r.height / 2 ? 1 : 0);
+        if (multi) reorderMany(multi, at); else reorder(from, at);
       });
       if (on) {
         const btn = (txt, tip, fn) => h('button', { title: tip, onclick: (e) => { e.stopPropagation(); fn(); } }, txt);
-        row.append(h('div', { class: 'ops' }, btn('▲', 'הזז למעלה', () => moveSlide(i, -1)), btn('▼', 'הזז למטה', () => moveSlide(i, 1)), btn('⧉', 'שכפל', () => dupSlide(i)), btn('✕', 'מחק', () => delSlide(i))));
+        row.append(h('div', { class: 'ops' }, btn('▲', 'הזז למעלה', () => moveSlide(i, -1)), btn('▼', 'הזז למטה', () => moveSlide(i, 1)), btn('⧉', 'שכפל', () => dupSlide(i)), btn('✕', slSel.size > 1 ? 'מחק את כל השקפים הנבחרים' : 'מחק', () => delSlide(i))));
       }
       return row;
     }));
@@ -226,7 +398,8 @@
     if (!s) return;
     const el = h('section', { class: 'slide on ' + window.Slides.cls(s) });
     try { window.Slides.render(s).forEach((n) => el.append(n)); } catch (e) { el.append(h('p', {}, 'שגיאה בתצוגה: ' + e.message)); }
-    el.querySelectorAll('[data-step]').forEach((e) => e.classList.add('on'));
+    el.querySelectorAll('[data-step]').forEach((e) => { e.classList.add('on'); if (e.dataset.stepoff !== undefined) e.style.opacity = '.35'; });
+    el.querySelectorAll('[data-at]').forEach((e) => { e.classList.add('on'); if (e.dataset.off !== undefined) e.style.opacity = '.35'; });
     stage.append(el);
     if (s.type === 'canvas') wireCanvas(el, s);
   }
@@ -236,6 +409,78 @@
     if (selItem === i && !multiList()) return;
     setSel([i]); renderPreview(); renderForm();
   }
+  /* ---------- חיתוך תמונה ---------- */
+  const cropGeom = (it) => {
+    const cl = Math.max(0, +it.cl || 0) / 100, cr = Math.max(0, +it.cr || 0) / 100, ct = Math.max(0, +it.ct || 0) / 100, cb = Math.max(0, +it.cb || 0) / 100;
+    return { cl, cr, ct, cb, iw: (it.w || 1) / (1 - cl - cr), ih: (it.h || 1) / (1 - ct - cb) };
+  };
+  /* תמונה בלי חיתוך מוצגת במצב 'cover' (ממלאת את המסגרת וחותכת בשקט). אם מתחילים לחתוך בלי להמיר, התמונה נמתחת למסגרת.
+     לכן לפני חיתוך ראשון ממירים את התצוגה לערכי חיתוך מפורשים ששומרים על אותו מראה בדיוק, ללא עיוות */
+  function ensureCoverCrop(it) {
+    if (it.kind !== 'image' || !it.src || +it.cl || +it.cr || +it.ct || +it.cb) return;
+    if ((it.fit || 'cover') !== 'cover') return;
+    const idx = deck.slides[sel].items.indexOf(it);
+    const im = stage.querySelector('.cv [data-i="' + idx + '"] img');
+    if (!im || !im.naturalWidth) return;
+    const box = (it.w || 1) / (it.h || 1), nat = im.naturalWidth / im.naturalHeight;
+    if (Math.abs(box / nat - 1) < 0.004) return;
+    if (box > nat) { const e = 1 - nat / box; it.ct = Math.round(e * 5000) / 100; it.cb = Math.round(e * 5000) / 100; }
+    else { const e = 1 - box / nat; it.cl = Math.round(e * 5000) / 100; it.cr = Math.round(e * 5000) / 100; }
+  }
+  // משנה צד אחד של החיתוך (באחוזים) ומתאים את מסגרת הרכיב כך שקנה המידה של התמונה לא משתנה
+  function setCropSide(it, side, pct) {
+    ensureCoverCrop(it);
+    const g = cropGeom(it);
+    const other = { l: g.cr, r: g.cl, t: g.cb, b: g.ct }[side] * 100;
+    pct = Math.round(Math.max(0, Math.min(95 - other, pct)) * 100) / 100;
+    const cur = { l: g.cl, r: g.cr, t: g.ct, b: g.cb }[side];
+    const d = (pct / 100 - cur) * (side === 'l' || side === 'r' ? g.iw : g.ih);
+    if (side === 'l') { it.x = Math.round((it.x || 0) + d); it.w = Math.round(it.w - d); it.cl = pct; }
+    else if (side === 'r') { it.w = Math.round(it.w - d); it.cr = pct; }
+    else if (side === 't') { it.y = Math.round((it.y || 0) + d); it.h = Math.round(it.h - d); it.ct = pct; }
+    else { it.h = Math.round(it.h - d); it.cb = pct; }
+    ['cl', 'cr', 'ct', 'cb'].forEach((k) => { if (!it[k]) delete it[k]; });
+  }
+  function cropOverlay(cv, s, it) {
+    const g = cropGeom(it);
+    const fx = (it.x || 0) - g.cl * g.iw, fy = (it.y || 0) - g.ct * g.ih;
+    cv.insertBefore(h('img', { class: 'crop-ghost', src: it.src, draggable: 'false', style: { left: fx + 'px', top: fy + 'px', width: g.iw + 'px', height: g.ih + 'px' } }), cv.firstChild);
+    const x0 = it.x || 0, y0 = it.y || 0, w = it.w, hh = it.h;
+    const spots = { nw: [x0, y0], n: [x0 + w / 2, y0], ne: [x0 + w, y0], e: [x0 + w, y0 + hh / 2], se: [x0 + w, y0 + hh], s: [x0 + w / 2, y0 + hh], sw: [x0, y0 + hh], w: [x0, y0 + hh / 2] };
+    Object.entries(spots).forEach(([dir, [px, py]]) => {
+      cv.append(h('i', { class: 'crh crh-' + dir, style: { left: px + 'px', top: py + 'px' }, onpointerdown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const k = cv.getBoundingClientRect().width / 1920 || 1;
+        let lx = e.clientX, ly = e.clientY;
+        const mv = (ev) => {
+          const dx = (ev.clientX - lx) / k, dy = (ev.clientY - ly) / k;
+          lx = ev.clientX; ly = ev.clientY;
+          const gg = cropGeom(it);
+          if (dir.includes('w')) setCropSide(it, 'l', (gg.cl + dx / gg.iw) * 100);
+          if (dir.includes('e')) setCropSide(it, 'r', (gg.cr - dx / gg.iw) * 100);
+          if (dir.includes('n')) setCropSide(it, 't', (gg.ct + dy / gg.ih) * 100);
+          if (dir.includes('s')) setCropSide(it, 'b', (gg.cb - dy / gg.ih) * 100);
+          renderPreview();
+        };
+        const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); snap(); renderForm(); };
+        addEventListener('pointermove', mv); addEventListener('pointerup', up);
+      } }));
+    });
+  }
+  function cropUI(it) {
+    const on = cropI === selItem;
+    const num = (side, label) => h('label', { class: 'crf' }, label,
+      h('input', { type: 'number', min: 0, max: 95, step: 0.5, value: Math.round(({ l: it.cl, r: it.cr, t: it.ct, b: it.cb }[side] || 0) * 10) / 10, onchange: (e) => {
+        setCropSide(it, side, +e.target.value || 0); snap(); renderPreview(); renderForm();
+      } }));
+    return h('div', { class: 'crop-ui' },
+      h('span', { class: 'lbl' }, 'חיתוך שוליים (באחוזים מהתמונה)'),
+      h('div', { class: 'crop-btns' },
+        h('button', { type: 'button', class: on ? 'primary' : '', title: 'גררו את הידיות כדי למחוק שוליים. Esc או Enter לסיום', onclick: () => { if (!on) ensureCoverCrop(it); cropI = on ? -1 : selItem; renderPreview(); renderForm(); } }, on ? 'סיום חיתוך' : '✂ חיתוך בתצוגה'),
+        h('button', { type: 'button', title: 'מחזיר את התמונה המלאה', onclick: () => { ['l', 'r', 't', 'b'].forEach((sd) => setCropSide(it, sd, 0)); snap(); renderPreview(); renderForm(); } }, 'אפס חיתוך')),
+      h('div', { class: 'crop-grid' }, num('l', 'שמאל'), num('r', 'ימין'), num('t', 'למעלה'), num('b', 'למטה')));
+  }
+
   function wireCanvas(el, s) {
     const cv = el.querySelector('.cv');
     if (!cv) return;
@@ -335,9 +580,14 @@
     }
     const it = !ml && s.items[selItem];
     const n = it && cv.querySelector('[data-i="' + selItem + '"]');
-    if (n) {
+    if (cropI !== -1 && (cropI !== selItem || !it || it.kind !== 'image' || !it.src)) cropI = -1;
+    if (n && cropI === selItem && it.kind === 'image') {
       n.classList.add('sel');
-      ['nw', 'ne', 'sw', 'se'].forEach((pos) => n.append(h('i', { class: 'hd hd-' + pos, onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); startDrag(e, s, selItem, n, pos); } })));
+      cropOverlay(cv, s, it);
+    } else if (n) {
+      n.classList.add('sel');
+      if (it.kind === 'image' || it.kind === 'shape') n.append(h('i', { class: 'hd hd-rot', title: 'גרירה: סיבוב. Shift: קפיצות של 15°. לחיצה כפולה: איפוס', onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); startRotate(e, s, selItem, n); }, ondblclick: (e) => { e.stopPropagation(); it.rot = 0; changed(); renderPreview(); renderForm(); } }));
+      ['nw', 'ne', 'sw', 'se'].forEach((pos) => n.append(h('i', { class: 'hd hd-' + pos, title: 'גרירה: שינוי גודל. Shift: שמירה על הפרופורציות', onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); startDrag(e, s, selItem, n, pos); } })));
     }
   }
   /* ---------- סרגל עיצוב טקסט עשיר (משותף לתיבות בשקף ולשדה תוכן השקופית) ---------- */
@@ -403,7 +653,7 @@
     const X = [0, 960, 1920], Y = [0, 540, 1080];
     (s.guides || []).forEach((g) => (g.o === 'v' ? X : Y).push(g.p));
     cv.querySelectorAll('.ci').forEach((el) => {
-      if (+el.dataset.i === i) return;
+      if ([].concat(i).includes(+el.dataset.i)) return; // i: אינדקס אחד או רשימה (גרירת קבוצה)
       const x = el.offsetLeft, y = el.offsetTop, w = el.offsetWidth, hh = el.offsetHeight;
       X.push(x, x + w / 2, x + w); Y.push(y, y + hh / 2, y + hh);
     });
@@ -418,6 +668,26 @@
     cv.querySelectorAll('.cvs').forEach((e) => e.remove());
     xs.forEach((p) => cv.append(h('div', { class: 'cvs cvs-v', style: { left: p - 2 + 'px' } })));
     ys.forEach((p) => cv.append(h('div', { class: 'cvs cvs-h', style: { top: p - 2 + 'px' } })));
+  }
+  /* סיבוב רכיב בגרירת הידית העגולה: הזווית נמדדת סביב מרכז הרכיב. Shift = קפיצות של 15° */
+  function startRotate(e, s, i, n) {
+    const it = s.items[i];
+    const r0 = n.getBoundingClientRect();
+    const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+    let moved = false;
+    const move = (ev) => {
+      let a = Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI + 90;
+      if (ev.shiftKey) a = Math.round(a / 15) * 15;
+      a = Math.round(((a % 360) + 540) % 360 - 180);
+      it.rot = a; moved = true;
+      n.style.transform = 'rotate(' + a + 'deg)' + (it.flip === 'h' ? ' scaleX(-1)' : '');
+      updateStatus();
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      if (moved) { changed(); snap(); renderForm(); }
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
   }
   function startDrag(e, s, i, n, mode) {
     const it = s.items[i];
@@ -448,7 +718,15 @@
         if (mode.includes('w')) L += dx;
         if (mode.includes('s')) B += dy;
         if (mode.includes('n')) T += dy;
-        if (!free) {
+        // Shift בשינוי גודל: שומר על הפרופורציות של המסגרת (הפינה הנגדית נשארת במקומה); בלי הצמדה
+        const keep = ev.shiftKey && o.w > 0 && o.h > 0;
+        if (keep) {
+          const f = Math.max(Math.max(40, R - L) / o.w, Math.max(24, B - T) / o.h);
+          const nw = o.w * f, nh = o.h * f;
+          if (mode.includes('w')) L = R - nw; else R = L + nw;
+          if (mode.includes('n')) T = B - nh; else B = T + nh;
+        }
+        if (!free && !keep) {
           if (mode.includes('e')) { const a = snapDelta([R], tg.X, thr); if (a) { R += a.d; hx.push(a.t); } }
           if (mode.includes('w')) { const a = snapDelta([L], tg.X, thr); if (a) { L += a.d; hx.push(a.t); } }
           if (mode.includes('s')) { const a = snapDelta([B], tg.Y, thr); if (a) { B += a.d; hy.push(a.t); } }
@@ -465,9 +743,25 @@
     const up = () => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up);
       cv.querySelectorAll('.cvs').forEach((x) => x.remove());
-      if (moved) { changed(); snap(); renderForm(); }
+      if (moved) { if (mode !== 'move') fixCropAspect(it, n); changed(); snap(); renderForm(); }
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up);
+  }
+  /* תמונה חתוכה (cl/cr/ct/cb) נמתחת כשמשנים את יחס המסגרת. אחרי שינוי גודל מתאימים את החיתוך כך שהאזור הנראה ישמור על יחס המסגרת (בלי עיוות) */
+  function fixCropAspect(it, n) {
+    if (it.kind !== 'image' || !it.src) return;
+    const cl = (+it.cl || 0) / 100, cr = (+it.cr || 0) / 100, ct = (+it.ct || 0) / 100, cb = (+it.cb || 0) / 100;
+    if (!(cl || cr || ct || cb) || cl + cr >= 0.95 || ct + cb >= 0.95) return;
+    const im = n && n.querySelector('img');
+    if (!im || !im.naturalWidth) return;
+    const nw = im.naturalWidth, nh = im.naturalHeight, box = (it.w || 1) / (it.h || 1);
+    const shown = nw * (1 - cl - cr) / (nh * (1 - ct - cb));
+    if (Math.abs(box / shown - 1) < 0.004) return;
+    let L = cl, R = cr, T = ct, B = cb;
+    if (box > shown) { const extra = (1 - ct - cb) - nw * (1 - cl - cr) / (nh * box); T += extra / 2; B += extra / 2; }
+    else { const extra = (1 - cl - cr) - box * nh * (1 - ct - cb) / nw; L += extra / 2; R += extra / 2; }
+    [['cl', L], ['cr', R], ['ct', T], ['cb', B]].forEach(([k, v]) => { if (v > 1e-4) it[k] = Math.round(v * 10000) / 100; else delete it[k]; });
+    renderPreview();
   }
   /* גרירת קבוצת רכיבים נבחרים. לחיצה בלי תנועה משאירה רק את הרכיב שנלחץ */
   function startGroupDrag(e, s, list, pi) {
@@ -475,12 +769,28 @@
     const k = cv.getBoundingClientRect().width / 1920 || 1;
     const sx = e.clientX, sy = e.clientY;
     const o = list.map((i) => ({ i, x: s.items[i].x || 0, y: s.items[i].y || 0 }));
+    // הצמדה וקווי עזר גם לגרירת קבוצה: מסגרת הקבוצה כולה (קצוות ומרכז) מוצמדת ליעדים
+    let gL = Infinity, gT = Infinity, gR = -Infinity, gB = -Infinity;
+    list.forEach((i) => {
+      const el = cv.querySelector('[data-i="' + i + '"]');
+      if (!el) return;
+      gL = Math.min(gL, el.offsetLeft); gT = Math.min(gT, el.offsetTop);
+      gR = Math.max(gR, el.offsetLeft + el.offsetWidth); gB = Math.max(gB, el.offsetTop + el.offsetHeight);
+    });
+    const tg = snapOn && gL < Infinity ? snapTargets(s, list, cv) : null, thr = 8 / (k * 1.5);
     let moved = false;
     const mv = (ev) => {
       let dx = Math.round((ev.clientX - sx) / k), dy = Math.round((ev.clientY - sy) / k);
       if (!dx && !dy && !moved) return;
       if (ev.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
       if (!moved) { moved = true; cv.querySelectorAll('.cvgb').forEach((x) => x.remove()); }
+      const hx = [], hy = [];
+      if (tg && !ev.altKey) {
+        const a = snapDelta([gL + dx, (gL + gR) / 2 + dx, gR + dx], tg.X, thr), b = snapDelta([gT + dy, (gT + gB) / 2 + dy, gB + dy], tg.Y, thr);
+        if (a) { dx += Math.round(a.d); hx.push(a.t); }
+        if (b) { dy += Math.round(b.d); hy.push(b.t); }
+      }
+      showSnap(cv, hx, hy);
       o.forEach((p) => {
         const it = s.items[p.i];
         it.x = p.x + dx; it.y = p.y + dy;
@@ -491,6 +801,7 @@
     };
     const up = () => {
       removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+      cv.querySelectorAll('.cvs').forEach((x) => x.remove());
       if (moved) { changed(); snap(); renderPreview(); renderForm(); }
       else { setSel([pi]); renderPreview(); renderForm(); }
     };
@@ -516,6 +827,8 @@
       { k: 'fit', t: 'select', label: 'התאמה', opts: [['cover', 'למלא (חיתוך)'], ['contain', 'להציג שלמה']] },
       { k: 'bg', t: 'color', label: 'רקע (לא חובה)' },
       { k: 'alt', t: 'text', label: 'תיאור התמונה' },
+      { k: 'rot', t: 'num', label: 'סיבוב (מעלות; גם בידית העגולה מעל התמונה, Shift = קפיצות של 15°)' },
+      { k: 'flip', t: 'select', label: 'היפוך', opts: [['', 'ללא'], ['h', 'אופקי']] },
     ],
     shape: [
       { k: 'fill', t: 'color', label: 'צבע מילוי' },
@@ -593,6 +906,14 @@
         h('button', { type: 'button', onclick: delItem }, 'מחק')));
     const box = h('div', { class: 'ed-fields' });
     buildFields(ITEM_FIELDS[it.kind] || ITEM_FIELDS.text, it, box, it);
+    if (it.kind === 'image' && it.src) box.append(cropUI(it));
+    if (it.kind === 'image') {
+      const turn = (dg) => { it.rot = dg === null ? 0 : (((Number(it.rot) || 0) + dg) % 360 + 360) % 360; if (it.rot > 180) it.rot -= 360; changed(); renderPreview(); renderForm(); };
+      box.append(h('div', { class: 'cvbar' },
+        h('button', { type: 'button', title: 'סיבוב ב-90° נגד כיוון השעון', onclick: () => turn(-90) }, '↺ 90°'),
+        h('button', { type: 'button', title: 'סיבוב ב-90° עם כיוון השעון', onclick: () => turn(90) }, '↻ 90°'),
+        h('button', { type: 'button', title: 'ביטול הסיבוב', onclick: () => turn(null) }, 'איפוס סיבוב')));
+    }
     const pos = h('div', { class: 'cvpos' });
     buildFields(ITEM_POS, it, pos, it);
     body.append(box, h('span', { class: 'lbl' }, 'מיקום וגודל'), pos);
@@ -622,9 +943,22 @@
     const s = deck.slides[sel], list = selIdx(s);
     if (!list.length) return;
     clip = { from: sel, items: list.slice().sort((a, b) => a - b).map((i) => clone(s.items[i])) };
-    try { localStorage.setItem(CLIP_KEY, JSON.stringify(clip)); } catch (_) {}
-    try { navigator.clipboard.writeText('[slides-items]').catch(() => {}); } catch (_) {} // מחליף תמונה ישנה בלוח, כדי שההדבקה הבאה תהיה של הרכיבים
+    try { localStorage.setItem(CLIP_KEY, JSON.stringify(clip)); localStorage.removeItem(SLIDE_CLIP_KEY); } catch (_) {}
+    try { navigator.clipboard.writeText(CLIP_MARK).catch(() => {}); } catch (_) {} // מחליף תמונה ישנה בלוח, כדי שההדבקה הבאה תהיה של הרכיבים
     if (cut) delItem();
+  }
+  // טקסט שהועתק מבחוץ (Ctrl+C) והודבק בשקף: נוצר ממנו רכיב טקסט חדש באמצע השקף
+  function pasteText(text) {
+    const s = deck.slides[sel];
+    text = String(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '').slice(0, 8000);
+    const he = /[\u0590-\u05FF]/.test(text), size = 48, w = 1200;
+    const per = Math.max(10, Math.floor(w / (size * 0.5)));
+    const lines = text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / per)), 0);
+    const hh = Math.min(1000, Math.round(lines * size * 1.25 + 24));
+    s.items = s.items || [];
+    s.items.push({ kind: 'text', text, x: (1920 - w) / 2, y: Math.max(40, Math.round((1080 - hh) / 2)), w, h: hh, size, bold: '', color: '#0A0A0A',
+      align: he ? 'right' : 'left', font: 'he', lh: 1.25, list: '', link: '', dir: he ? 'rtl' : 'ltr' });
+    setSel([s.items.length - 1]); structural();
   }
   function pasteItems() {
     const s = deck.slides[sel];
@@ -864,9 +1198,17 @@
 
   document.addEventListener('paste', async (e) => {
     const g = grab(e.clipboardData || { files: [], items: [], getData: () => '' });
-    if (!g.files.length) { // אין תמונה בלוח: הדבקת רכיבים שהועתקו בעורך (מחוץ לשדות טקסט), אחרת הדבקת טקסט רגילה
+    if (!g.files.length) { // אין תמונה בלוח: טקסט מבחוץ הופך לרכיב טקסט, אחרת הדבקה של מה שהועתק בעורך (שקפים או רכיבים), אחרת הדבקה רגילה
       const tg = e.target || {};
-      if (!/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || '') && !tg.isContentEditable && deck && deck.slides[sel] && deck.slides[sel].type === 'canvas') { e.preventDefault(); pasteItems(); }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || '') || tg.isContentEditable) return;
+      const cur = deck && deck.slides[sel];
+      const txt = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      if (txt.trim() && txt.trim() !== CLIP_MARK) {
+        if (cur && cur.type === 'canvas') { e.preventDefault(); pasteText(txt); }
+        return;
+      }
+      if (localStorage.getItem(SLIDE_CLIP_KEY)) { e.preventDefault(); pasteSlides(); return; } // ההעתקה האחרונה הייתה של שקפים
+      if (cur && cur.type === 'canvas') { e.preventDefault(); pasteItems(); }
       return;
     }
     e.preventDefault();
@@ -1018,6 +1360,9 @@
     if ((e.ctrlKey || e.metaKey) && kc('S', 's')) { e.preventDefault(); save(); }
     else if ((e.ctrlKey || e.metaKey) && !typing && kc('Z', 'z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if ((e.ctrlKey || e.metaKey) && !typing && kc('Y', 'y')) { e.preventDefault(); redo(); }
+    else if (!typing && listActive && selItem < 0 && e.key === 'Delete') { e.preventDefault(); deleteSlides(slidePick()); }
+    else if (!typing && cropI !== -1 && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); cropI = -1; renderPreview(); renderForm(); }
+    else if ((e.ctrlKey || e.metaKey) && !typing && listActive && selItem < 0 && kc('C', 'c')) { e.preventDefault(); copySlides(); }
     else if (!typing && deck && deck.slides[sel] && deck.slides[sel].type === 'canvas' && (e.ctrlKey || e.metaKey) && kc('A', 'a')) {
       e.preventDefault(); // בחירת כל הרכיבים בשקף
       const all = (deck.slides[sel].items || []).map((_, i) => i);
@@ -1052,6 +1397,7 @@
     api('/api/ping').then((r) => r.ok && r.json()).then((j) => { serverOk = !!(j && j.ok); }).catch(() => { serverOk = false; })
       .finally(() => { banner.hidden = serverOk; updateStatus(); });
     renderAll();
+    offerDraft();
     new ResizeObserver(fit).observe(prevBox);
   }
   const sc = document.createElement('script');

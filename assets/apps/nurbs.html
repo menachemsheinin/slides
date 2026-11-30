@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>בזייה, B-spline ו-NURBS — הדגמה אינטראקטיבית</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Hebrew:wght@300;400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0f0e;
+    --surface: #151918;
+    --border: #2a3330;
+    --accent: #4ade9a;
+    --accent2: #f97316;
+    --text: #e8ede9;
+    --muted: #8a9d94;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans Hebrew', sans-serif;
+  }
+
+  html { font-size: 18px; border-bottom: 10px solid var(--bg); }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; }
+
+  body {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 1fr 20rem;
+    grid-template-areas: "header header" "main panel";
+    height: calc(100dvh - 10px);
+  }
+
+  header {
+    grid-area: header;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    gap: 1rem;
+  }
+  header h1 { font-size: 1.3rem; font-weight: 500; }
+  .tabs { display: flex; gap: 0.35rem; }
+  .tab {
+    font-family: var(--sans); font-size: 1rem; padding: 0.35rem 1.3rem;
+    border: 1px solid var(--border); border-radius: 7px; background: none; color: var(--muted);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .tab:hover { border-color: var(--accent); color: var(--accent); }
+  .tab.active { background: var(--accent); color: #0d0f0e; border-color: var(--accent); font-weight: 600; }
+  .reset {
+    font-family: var(--sans); font-size: 0.85rem; padding: 0.3rem 0.9rem;
+    border: 1px solid var(--accent2); border-radius: 6px; background: none; color: var(--accent2); cursor: pointer;
+  }
+  .reset:hover { background: var(--accent2); color: #0d0f0e; }
+
+  .main {
+    grid-area: main; position: relative; overflow: hidden; min-width: 0; min-height: 0;
+    background: radial-gradient(circle at 50% 50%, #1a2420 0%, var(--bg) 72%);
+  }
+  #c { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
+
+  .panel {
+    grid-area: panel; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sec { padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); }
+  .explain { font-size: 1.05rem; line-height: 1.55; }
+  .explain b { color: var(--accent2); font-weight: 600; }
+  .big { font-size: 1.05rem; line-height: 1.5; }
+  .big .pct { display: block; font-family: var(--mono); font-size: 2.6rem; font-weight: 500; color: var(--accent2); direction: ltr; text-align: right; line-height: 1.1; }
+  .legend { display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.9rem; color: var(--muted); }
+  .legend div { display: flex; align-items: center; gap: 0.6rem; }
+  .sw { width: 30px; height: 0; border-top: 4px solid; flex: none; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid; flex: none; margin: 0 8px; }
+  .w-row { display: flex; align-items: center; gap: 0.7rem; margin-top: 0.4rem; }
+  .w-val { font-family: var(--mono); font-size: 1.6rem; color: var(--accent2); direction: ltr; min-width: 3.2rem; text-align: center; }
+  input[type=range] { -webkit-appearance: none; flex: 1; height: 4px; background: var(--border); border-radius: 2px; outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; background: var(--accent2); border-radius: 50%; cursor: pointer; }
+  .tip { font-size: 0.9rem; color: var(--muted); line-height: 1.5; }
+  .title-s { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; font-weight: 500; }
+  .hidden { display: none; }
+  .cnt-row { display: flex; align-items: center; justify-content: center; gap: 1rem; }
+  .cb { width: 2.4rem; height: 2.4rem; font-size: 1.5rem; line-height: 1; border: 1px solid var(--accent); border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
+  .cb:hover:not(:disabled) { background: var(--accent); color: #0d0f0e; }
+  .cb:disabled { opacity: .3; cursor: default; border-color: var(--border); color: var(--muted); }
+  .cnt { font-family: var(--mono); font-size: 2rem; min-width: 2.4rem; text-align: center; color: var(--text); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>איך נקודות הבקרה מעצבות את הקו</h1>
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-m="bezier">בזייה</button>
+    <button class="tab" data-m="bspline">B-spline</button>
+    <button class="tab" data-m="nurbs">NURBS</button>
+  </div>
+  <button class="reset" id="btn-reset">איפוס</button>
+</header>
+
+<div class="main"><canvas id="c"></canvas></div>
+
+<aside class="panel">
+  <div class="sec"><div class="explain" id="explain"></div></div>
+  <div class="sec big" id="influence"></div>
+  <div class="sec">
+    <div class="title-s">מספר נקודות הבקרה</div>
+    <div class="cnt-row"><button class="cb" id="pt-minus" title="מסיר את הנקודה הנבחרת">−</button><span class="cnt" id="pt-count">8</span><button class="cb" id="pt-plus" title="מוסיף נקודה אחרי הנקודה הנבחרת">+</button></div>
+  </div>
+  <div class="sec hidden" id="w-sec">
+    <div class="title-s">משקל הנקודה הנבחרת <span id="sel-name" style="color:var(--accent2)"></span></div>
+    <div class="w-row"><div class="w-val" id="w-val">1.0</div><input type="range" id="w-slider" min="0.2" max="6" step="0.1" value="1"></div>
+  </div>
+  <div class="sec">
+    <div class="legend">
+      <div><span class="dot" style="border-color:#f97316"></span>נקודה נבחרת: גררו אותה</div>
+      <div><span class="sw" style="border-color:#f97316"></span>החלק שהיא משפיעה עליו</div>
+      <div><span class="sw" style="border-color:#6b7f76;border-top-style:dashed"></span>הקו לפני ההזזה</div>
+      <div><span class="sw" style="border-color:#fff;border-top-width:2px"></span>נקודות שמושכות את המקום שמסומן בעכבר</div>
+    </div>
+  </div>
+  <div class="sec" style="border-bottom:none"><div class="tip">העבירו את העכבר לאורך הקו וראו אילו נקודות מושכות כל מקום, ובאיזה אחוז.</div></div>
+</aside>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const MIN_PTS = 3, MAX_PTS = 10;
+const P_BSPLINE = 2;               // דרגה: קטעים מעוגלים, שליטה מקומית ברורה
+let pts = [];
+let mode = 'bezier';               // bezier | bspline | nurbs
+let selected = 3;
+let probeT = 0.5;
+let dragging = -1;
+let ghost = null;                  // הקו לפני ההזזה
+
+const cssW = () => parseFloat(canvas.style.width) || canvas.clientWidth;
+const cssH = () => parseFloat(canvas.style.height) || canvas.clientHeight;
+
+function defaultPoints() {
+  const W = cssW(), H = cssH();
+  const xs = [0.08, 0.20, 0.32, 0.44, 0.56, 0.68, 0.80, 0.92];
+  const ys = [0.72, 0.28, 0.68, 0.30, 0.70, 0.26, 0.66, 0.32];
+  return xs.map((x, i) => ({ x: W * x, y: H * ys[i], w: 1 }));
+}
+
+// ── חישוב העקומה (אותה נוסחה לשלושת הסוגים: תערובת משוקללת של הנקודות) ──
+const degree = () => (mode === 'bezier' ? pts.length - 1 : P_BSPLINE);
+function knots(p) {
+  const U = [], m = pts.length - p - 1;
+  for (let i = 0; i <= p; i++) U.push(0);
+  for (let i = 1; i <= m; i++) U.push(i / (m + 1));
+  for (let i = 0; i <= p; i++) U.push(1);
+  return U;
+}
+function basis(i, p, t, U) {
+  if (p === 0) return (t >= U[i] && t < U[i + 1]) ? 1 : 0;
+  let a = 0, b = 0;
+  const d1 = U[i + p] - U[i], d2 = U[i + p + 1] - U[i + 1];
+  if (d1 > 0) a = (t - U[i]) / d1 * basis(i, p - 1, t, U);
+  if (d2 > 0) b = (U[i + p + 1] - t) / d2 * basis(i + 1, p - 1, t, U);
+  return a + b;
+}
+function pull(t) {                 // כמה כל נקודה "מושכת" במקום t (הסכום 100%)
+  const p = degree(), U = knots(p);
+  t = Math.min(t, 1 - 1e-9);
+  const r = pts.map((pt, i) => basis(i, p, t, U) * (mode === 'nurbs' ? pt.w : 1));
+  const s = r.reduce((a, b) => a + b, 0) || 1;
+  return r.map(v => v / s);
+}
+function pointAt(t) {
+  const r = pull(t);
+  let x = 0, y = 0;
+  r.forEach((v, i) => { x += v * pts[i].x; y += v * pts[i].y; });
+  return { x, y, r };
+}
+const STEPS = 220;
+function sampleCurve() { const a = []; for (let s = 0; s <= STEPS; s++) a.push(pointAt(s / STEPS)); return a; }
+function influenceRange(i) {       // בין אילו ערכי t הנקודה i משפיעה
+  const p = degree(), U = knots(p);
+  return [U[i], U[i + p + 1]];
+}
+
+// ── גודל וחדות ──
+function scaleFactor() {
+  const fe = window.frameElement;
+  const k = fe && fe.offsetWidth ? fe.getBoundingClientRect().width / fe.offsetWidth : 1;
+  return Math.min(4, Math.max(2, (window.devicePixelRatio || 1) * k));
+}
+function resize() {
+  const wrap = canvas.parentElement;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  if (!W || !H) return;
+  const pr = scaleFactor();
+  const prevW = parseFloat(canvas.style.width) || 0, prevH = parseFloat(canvas.style.height) || 0;
+  canvas.width = Math.round(W * pr); canvas.height = Math.round(H * pr);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(pr, 0, 0, pr, 0, 0);
+  if (pts.length && prevW > 0) { const sx = W / prevW, sy = H / prevH; pts.forEach(p => { p.x *= sx; p.y *= sy; }); ghost = null; }
+  else if (!pts.length) pts = defaultPoints();
+  draw();
+}
+window.addEventListener('resize', resize);
+try { new ResizeObserver(() => resize()).observe(canvas.parentElement); } catch (e) { /* ללא */ }
+try { window.parent.addEventListener('resize', resize); } catch (e) { /* ללא */ }
+
+// בתוך מצגת: מקשי הניווט עוברים לנגן
+if (window.parent !== window) {
+  window.addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'f', 'F', 'n', 'N', 'Escape'].includes(e.key)) return;
+    try { e.preventDefault(); window.parent.document.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, bubbles: true })); } catch (err) { /* ללא */ }
+  });
+}
+
+// ── ציור ──
+function trace(arr) { ctx.beginPath(); arr.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); }
+function draw() {
+  const W = cssW(), H = cssH();
+  if (!W || !pts.length) return;
+  ctx.clearRect(0, 0, W, H);
+  const curve = sampleCurve();
+
+  // 1. הקו לפני ההזזה (אפור מקווקו)
+  if (ghost) { trace(ghost); ctx.strokeStyle = '#6b7f76'; ctx.lineWidth = 3; ctx.setLineDash([9, 7]); ctx.stroke(); ctx.setLineDash([]); }
+
+  // 2. מצולע הבקרה (עדין)
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  pts.forEach((p, i) => i && ctx.lineTo(p.x, p.y));
+  ctx.strokeStyle = '#2f3d38'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  // 3. הקו
+  trace(curve); ctx.strokeStyle = '#4ade9a'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // 4. החלק שהנקודה הנבחרת משפיעה עליו (כתום)
+  const [t0, t1] = influenceRange(selected);
+  const seg = curve.filter((_, s) => { const t = s / STEPS; return t >= t0 - 1e-9 && t <= t1 + 1e-9; });
+  if (seg.length > 1) { trace(seg); ctx.strokeStyle = '#f97316'; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
+
+  // 5. מקום הבדיקה על הקו, והנקודות שמושכות אותו
+  const probe = pointAt(probeT);
+  probe.r.forEach((v, i) => {
+    if (v < 0.01) return;
+    ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(probe.x, probe.y);
+    ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.35 + 0.65 * v; ctx.lineWidth = 1.5 + 8 * v; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  });
+  ctx.beginPath(); ctx.arc(probe.x, probe.y, 9, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#0d0f0e'; ctx.lineWidth = 3; ctx.stroke();
+
+  // 6. נקודות הבקרה: הנקודות שלא מושכות את המקום הנבדק מעומעמות
+  pts.forEach((p, i) => {
+    const v = probe.r[i], on = v >= 0.01, sel = i === selected;
+    ctx.globalAlpha = on || sel ? 1 : 0.35;
+    const halo = 14 + (mode === 'nurbs' ? 7 * Math.sqrt(p.w) : 0);
+    ctx.beginPath(); ctx.arc(p.x, p.y, halo, 0, Math.PI * 2);
+    ctx.fillStyle = sel ? 'rgba(249,115,22,.22)' : 'rgba(96,168,232,.16)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = sel ? '#f97316' : '#60a8e8'; ctx.fill();
+    ctx.strokeStyle = '#0d0f0e'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#e8ede9'; ctx.font = '600 15px IBM Plex Sans Hebrew, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), p.x, p.y + 0.5);
+    ctx.globalAlpha = 1;
+    if (on) {
+      const label = Math.round(v * 100) + '%';
+      ctx.font = '600 17px IBM Plex Mono, monospace'; ctx.textBaseline = 'alphabetic';
+      const ly = p.y + (p.y < H / 2 ? 38 : -26);
+      ctx.lineWidth = 5; ctx.strokeStyle = '#0d0f0e'; ctx.strokeText(label, p.x, ly);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(label, p.x, ly);
+    }
+  });
+  ctx.textAlign = 'start';
+  updatePanel();
+}
+
+// ── לוח צד ──
+const EXPLAIN = {
+  bezier: 'כל הנקודות משפיעות על <b>כל הקו</b>. הזיזו נקודה אחת וכל הקו זז. כשיש הרבה נקודות קשה לשלוט בצורה.',
+  bspline: 'כל נקודה משפיעה רק על <b>קטע קרוב אליה</b>. הזיזו נקודה: רק הקטע הכתום זז, ושאר הקו נשאר במקומו. כך אפשר לעצב אזור אחד בלי לקלקל את השאר.',
+  nurbs: 'כמו B-spline, ובנוסף לכל נקודה יש <b>משקל</b>. משקל גדול מושך את הקו חזק יותר אל הנקודה. נסו לשנות את המשקל של הנקודה הנבחרת.',
+};
+function updatePanel() {
+  document.getElementById('explain').innerHTML = EXPLAIN[mode];
+  const [t0, t1] = influenceRange(selected);
+  const pct = Math.round((Math.min(1, t1) - Math.max(0, t0)) * 100);
+  let mx = 0;
+  for (let s = 0; s <= 200; s++) mx = Math.max(mx, pull(s / 200)[selected]);
+  const full = pct >= 99;
+  document.getElementById('influence').innerHTML = full
+    ? 'נקודה ' + (selected + 1) + ' משפיעה על<span class="pct" style="font-size:1.7rem">כל אורך הקו</span><span class="tip">אבל בעוצמה משתנה: המשיכה המקסימלית שלה היא ' + Math.round(mx * 100) + '%</span>'
+    : 'נקודה ' + (selected + 1) + ' משפיעה רק על<span class="pct">' + pct + '%</span>מאורך הקו<span class="tip">המשיכה המקסימלית שלה: ' + Math.round(mx * 100) + '%</span>';
+  const nurbs = mode === 'nurbs';
+  document.getElementById('w-sec').classList.toggle('hidden', !nurbs);
+  document.getElementById('sel-name').textContent = String(selected + 1);
+  const ws = document.getElementById('w-slider');
+  if (document.activeElement !== ws) ws.value = pts[selected].w;
+  document.getElementById('w-val').textContent = pts[selected].w.toFixed(1);
+  document.getElementById('pt-count').textContent = pts.length;
+  document.getElementById('pt-minus').disabled = pts.length <= MIN_PTS;
+  document.getElementById('pt-plus').disabled = pts.length >= MAX_PTS;
+}
+function addPoint() {
+  if (pts.length >= MAX_PTS) return;
+  const a = pts[selected], b = pts[selected + 1];
+  const q = b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : { x: a.x - 50, y: a.y + 50 };
+  pts.splice(selected + 1, 0, { x: q.x, y: q.y, w: 1 });
+  selected += 1; ghost = null; draw();
+}
+function removePoint() {
+  if (pts.length <= MIN_PTS) return;
+  pts.splice(selected, 1);
+  selected = Math.min(selected, pts.length - 1); ghost = null; draw();
+}
+
+// ── אינטראקציה ──
+function getPos(e) {
+  const r = canvas.getBoundingClientRect();
+  const k = r.width / cssW() || 1;
+  return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
+}
+function hitTest(pos) {
+  for (let i = pts.length - 1; i >= 0; i--) if (Math.hypot(pts[i].x - pos.x, pts[i].y - pos.y) < 22) return i;
+  return -1;
+}
+function nearestT(pos) {           // המקום על הקו הקרוב ביותר לעכבר
+  let best = 0, bd = 1e12;
+  for (let s = 0; s <= 300; s++) { const q = pointAt(s / 300), d = (q.x - pos.x) ** 2 + (q.y - pos.y) ** 2; if (d < bd) { bd = d; best = s / 300; } }
+  return best;
+}
+canvas.addEventListener('pointerdown', e => {
+  const i = hitTest(getPos(e));
+  if (i < 0) return;
+  dragging = i; selected = i;
+  ghost = sampleCurve();           // שומרים את הקו כפי שהיה לפני ההזזה
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ללא */ }
+  canvas.style.cursor = 'grabbing';
+  draw();
+});
+canvas.addEventListener('pointermove', e => {
+  const pos = getPos(e);
+  if (dragging >= 0) {
+    pts[dragging].x = Math.max(10, Math.min(cssW() - 10, pos.x));
+    pts[dragging].y = Math.max(10, Math.min(cssH() - 10, pos.y));
+  } else {
+    canvas.style.cursor = hitTest(pos) >= 0 ? 'grab' : 'default';
+    probeT = nearestT(pos);
+  }
+  draw();
+});
+const stop = () => { dragging = -1; canvas.style.cursor = 'default'; };
+canvas.addEventListener('pointerup', stop);
+canvas.addEventListener('pointercancel', stop);
+
+const ws = document.getElementById('w-slider');
+ws.addEventListener('pointerdown', () => { ghost = sampleCurve(); });
+ws.addEventListener('input', e => { pts[selected].w = parseFloat(e.target.value); draw(); });
+document.getElementById('tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  mode = b.dataset.m; ghost = null;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
+  draw();
+});
+document.getElementById('pt-plus').addEventListener('click', addPoint);
+document.getElementById('pt-minus').addEventListener('click', removePoint);
+document.getElementById('btn-reset').addEventListener('click', () => {
+  pts = defaultPoints(); ghost = null; selected = 3; probeT = 0.5; draw();
+});
+
+resize();
+</script>
+</body>
+</html>

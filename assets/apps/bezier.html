@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>עקומת בזייה — הדגמה אינטראקטיבית</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Hebrew:wght@300;400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0f0e;
+    --surface: #151918;
+    --surface2: #1c2120;
+    --border: #2a3330;
+    --accent: #4ade9a;
+    --accent2: #f97316;
+    --accent3: #60a8e8;
+    --accent4: #c084fc;
+    --text: #e8ede9;
+    --muted: #6b7f76;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans Hebrew', sans-serif;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+
+  body {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 1fr 300px;
+    grid-template-areas:
+      "header header"
+      "canvas panel";
+    height: 100dvh;
+    gap: 0;
+  }
+
+  /* ── HEADER ── */
+  header {
+    grid-area: header;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 1.2rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .hd-title { display: flex; align-items: baseline; gap: 0.6rem; }
+  .hd-title h1 { font-size: 1.1rem; font-weight: 400; }
+  .hd-title h1 span { color: var(--accent); font-weight: 600; }
+  .hd-title .sub { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); }
+
+  .hd-controls { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
+  .btn-group { display: flex; gap: 0.25rem; }
+  .btn {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    padding: 0.28rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.active { background: var(--accent); color: #0d0f0e; border-color: var(--accent); font-weight: 500; }
+  .btn.accent2 { }
+  .btn.accent2.active { background: var(--accent2); border-color: var(--accent2); color: #0d0f0e; }
+
+  .sep { width: 1px; height: 20px; background: var(--border); }
+
+  /* ── CANVAS AREA ── */
+  .canvas-wrap {
+    grid-area: canvas;
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 50%, #1a2420 0%, var(--bg) 70%);
+  }
+
+  #c {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  /* ── SIDE PANEL ── */
+  .panel {
+    grid-area: panel;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .panel-section {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-section:last-child { border-bottom: none; }
+
+  .section-title {
+    font-family: var(--sans);
+    font-size: 0.58rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 0.8rem;
+  }
+
+  /* t slider */
+  .t-display {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .t-val {
+    font-family: var(--mono);
+    font-size: 1.8rem;
+    font-weight: 500;
+    color: var(--accent2);
+    line-height: 1;
+    background: none;
+    border: none;
+    border-bottom: 2px solid var(--accent2);
+    width: 4.5rem;
+    outline: none;
+    padding: 0 0.1rem;
+  }
+  .t-val:focus { border-bottom-color: #fff; }
+  .t-label { font-size: 0.7rem; color: var(--muted); }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    margin-bottom: 0.5rem;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    background: var(--accent2);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent2) 50%, transparent);
+  }
+
+  .animate-btn {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    padding: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface2);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+  }
+  .animate-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+  .animate-btn.running { border-color: var(--accent2); color: var(--accent2); background: color-mix(in srgb, var(--accent2) 10%, transparent); }
+
+  /* formula display */
+  .formula-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.8rem;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    line-height: 1.9;
+    color: var(--muted);
+  }
+
+  .formula-box .f-title {
+    color: var(--text);
+    font-size: 0.7rem;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+  }
+
+  .f-line { margin-bottom: 0.15rem; }
+  .f-t { color: var(--accent2); }
+  .f-p { color: var(--accent); }
+  .f-p2 { color: var(--accent3); }
+  .f-p3 { color: var(--accent4); }
+  .f-p4 { color: #fb7185; }
+  .f-num { color: var(--text); }
+
+  /* casteljau steps */
+  .step-list { display: flex; flex-direction: column; gap: 0.35rem; }
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.6rem;
+    background: var(--surface2);
+    border-radius: 6px;
+    border-right: 2px solid transparent;
+    font-family: var(--mono);
+    font-size: 0.63rem;
+    transition: border-color 0.15s;
+  }
+  .step-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .step-text { color: var(--muted); flex: 1; }
+  .step-val { color: var(--text); }
+
+  /* coords */
+  .coord-grid {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr;
+    gap: 0.3rem 0.5rem;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    align-items: center;
+  }
+  .coord-label { color: var(--muted); }
+  .coord-x { color: var(--accent3); text-align: center; }
+  .coord-y { color: var(--accent4); text-align: center; }
+  .coord-head { color: var(--muted); font-size: 0.55rem; text-align: center; text-transform: uppercase; letter-spacing: 0.05em; }
+
+  .hint {
+    font-size: 0.65rem;
+    color: var(--muted);
+    line-height: 1.6;
+    margin-top: 0.5rem;
+  }
+  .hint b { color: var(--accent); font-weight: 500; }
+
+  /* ── התאמה להצגה בתוך מצגת (שקף 1280×720 שמוגדל למסך) ── */
+  html { font-size: 17px; }
+  body { grid-template-columns: 1fr 23rem; }
+  header { padding: 0.45rem 1rem; }
+  .hd-title h1 { font-size: 1.35rem; }
+  .hd-title .sub { font-size: 0.7rem; }
+  .btn { font-size: 0.8rem; padding: 0.3rem 0.7rem; }
+  .panel { overflow: hidden; justify-content: space-between; }
+  .panel-section { padding: 0.55rem 0.9rem; }
+  .section-title { font-size: 0.68rem; margin-bottom: 0.4rem; }
+  .t-val { font-size: 1.7rem; direction: ltr; text-align: center; width: 7rem; font-size: 1.5rem; }
+  .t-label { font-size: 0.8rem; }
+  input[type=range] { margin-bottom: 0.35rem; }
+  .animate-btn { font-size: 0.8rem; padding: 0.3rem; }
+  .formula-box { direction: ltr; text-align: left; font-size: 0.8rem; line-height: 1.55; padding: 0.5rem 0.7rem; }
+  .formula-box .f-title { font-size: 0.85rem; margin-bottom: 0.3rem; }
+  .step-list { gap: 0.25rem; }
+  .step { font-size: 0.74rem; padding: 0.28rem 0.5rem; }
+  .step-val { direction: ltr; }
+  .coord-grid { direction: ltr; font-size: 0.74rem; gap: 0.15rem 0.5rem; }
+  .coord-head { font-size: 0.62rem; }
+  .hint { display: none; }
+  html { border-bottom: 10px solid var(--bg); }
+  body { height: calc(100dvh - 10px); }
+  .panel-section { padding: 0.45rem 0.9rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hd-title">
+    <h1>עקומת <span>בזייה</span></h1>
+    <div class="sub">בניית העקומה בשלבים</div>
+  </div>
+  <div class="hd-controls">
+    <div class="btn-group" id="degree-btns">
+      <button class="btn" data-n="2">ריבועית (Q)</button>
+      <button class="btn active" data-n="3">קובית (C)</button>
+      <button class="btn" data-n="4">דרגה 4</button>
+    </div>
+    <div class="sep"></div>
+    <div class="btn-group">
+      <button class="btn active" id="toggle-skeleton">שלד</button>
+      <button class="btn active" id="toggle-construct">בנייה</button>
+      <button class="btn active" id="toggle-curve">עקומה</button>
+    </div>
+    <div class="sep"></div>
+    <button class="btn accent2 active" id="btn-reset">איפוס</button>
+  </div>
+</header>
+
+<div class="canvas-wrap">
+  <canvas id="c"></canvas>
+</div>
+
+<aside class="panel">
+
+  <!-- t control -->
+  <div class="panel-section">
+    <div class="section-title">פרמטר t</div>
+    <div class="t-display">
+      <input class="t-val" id="t-display" type="number" min="0" max="1" step="0.001" value="0.500">
+      <div class="t-label">מיקום על העקומה</div>
+    </div>
+    <input type="range" id="t-slider" min="0" max="1" step="0.001" value="0.5">
+    <button class="animate-btn" id="animate-btn">▶ הנפש</button>
+  </div>
+
+  <!-- formula -->
+  <div class="panel-section">
+    <div class="section-title">נוסחה</div>
+    <div class="formula-box" id="formula-box">
+      <div class="f-title">עקומה קובית (n=3)</div>
+      <div class="f-line">B(t) =</div>
+      <div class="f-line">&nbsp; <span class="f-num">(1−t)³</span> · <span class="f-p">P₀</span></div>
+      <div class="f-line">&nbsp;+ <span class="f-num">3(1−t)²t</span> · <span class="f-p2">P₁</span></div>
+      <div class="f-line">&nbsp;+ <span class="f-num">3(1−t)t²</span> · <span class="f-p3">P₂</span></div>
+      <div class="f-line">&nbsp;+ <span class="f-num">t³</span> · <span class="f-p4">P₃</span></div>
+    </div>
+  </div>
+
+  <!-- casteljau steps -->
+  <div class="panel-section">
+    <div class="section-title">שלבי הבנייה (אלגוריתם דה קאסטלז׳ו)</div>
+    <div class="step-list" id="step-list"></div>
+  </div>
+
+  <!-- point coords -->
+  <div class="panel-section">
+    <div class="section-title">נקודות בקרה</div>
+    <div class="coord-grid" id="coord-grid">
+      <div class="coord-head"></div>
+      <div class="coord-head">X</div>
+      <div class="coord-head">Y</div>
+    </div>
+    <div class="hint" style="margin-top:0.7rem">
+      <b>גרור</b> את הנקודות · <b>לחץ</b> על הקנבס להוסיף
+    </div>
+  </div>
+
+</aside>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// ── State ──
+const COLORS = ['#4ade9a','#60a8e8','#c084fc','#fb7185','#fbbf24'];
+let pts = [];
+let t = 0.5;
+let dragging = -1;
+let animRunning = false;
+let animDir = 1;
+let animRAF = null;
+let showSkeleton = true;
+let showConstruct = true;
+let showCurve = true;
+let degree = 3; // cubic
+
+// ── Default points for each degree ──
+function defaultPoints(n) {
+  const W = parseFloat(canvas.style.width) || canvas.clientWidth, H = parseFloat(canvas.style.height) || canvas.clientHeight;
+  if (n === 2) return [
+    { x: W*0.18, y: H*0.72 },
+    { x: W*0.50, y: H*0.18 },
+    { x: W*0.82, y: H*0.72 },
+  ];
+  if (n === 3) return [
+    { x: W*0.15, y: H*0.75 },
+    { x: W*0.32, y: H*0.18 },
+    { x: W*0.68, y: H*0.18 },
+    { x: W*0.85, y: H*0.75 },
+  ];
+  // n=4
+  return [
+    { x: W*0.12, y: H*0.72 },
+    { x: W*0.30, y: H*0.18 },
+    { x: W*0.50, y: H*0.70 },
+    { x: W*0.70, y: H*0.18 },
+    { x: W*0.88, y: H*0.72 },
+  ];
+}
+
+// ── Resize ──
+function resize() {
+  const wrap = canvas.parentElement;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  // חדות: כשהדף מוטמע בשקף ומוגדל ב-transform, ה-canvas מצויר ברזולוציה כפולה בהתאם לקנה המידה
+  const fe = window.frameElement;
+  const k = fe && fe.offsetWidth ? fe.getBoundingClientRect().width / fe.offsetWidth : 1;
+  const pr = Math.min(4, Math.max(2, (window.devicePixelRatio || 1) * k));
+  const prevW = parseFloat(canvas.style.width) || 0, prevH = parseFloat(canvas.style.height) || 0;
+  canvas.width = W * pr; canvas.height = H * pr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.scale(pr, pr);
+  // rescale points
+  if (pts.length > 0 && prevW > 0) {
+    const sx = W / prevW, sy = H / prevH;
+    pts.forEach(p => { p.x *= sx; p.y *= sy; });
+  } else {
+    pts = defaultPoints(degree);
+  }
+  draw();
+}
+window.addEventListener('resize', resize);
+try { new ResizeObserver(() => resize()).observe(canvas.parentElement); } catch (e) { /* ללא */ }
+try { window.parent.addEventListener('resize', resize); } catch (e) { /* ללא */ }
+
+// בתוך מצגת: מקשי הניווט עוברים לנגן (חיצים, PageUp/Down, F, N, Esc), כדי שהמצגת לא "תיתקע" אחרי לחיצה על הדף
+if (window.parent !== window) {
+  window.addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'f', 'F', 'n', 'N', 'Escape'].includes(e.key)) return;
+    try { e.preventDefault(); window.parent.document.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, bubbles: true })); } catch (err) { /* ללא */ }
+  });
+}
+
+// ── De Casteljau ──
+function casteljau(points, t) {
+  // returns array of levels: level[0] = original, level[k] = interpolated points
+  const levels = [points.map(p => ({...p}))];
+  let cur = points;
+  while (cur.length > 1) {
+    const next = [];
+    for (let i = 0; i < cur.length - 1; i++) {
+      next.push({
+        x: (1 - t) * cur[i].x + t * cur[i+1].x,
+        y: (1 - t) * cur[i].y + t * cur[i+1].y,
+      });
+    }
+    levels.push(next);
+    cur = next;
+  }
+  return levels;
+}
+
+// ── Bezier curve points ──
+function bezierCurve(points, steps = 200) {
+  const out = [];
+  for (let i = 0; i <= steps; i++) {
+    const tt = i / steps;
+    const levels = casteljau(points, tt);
+    out.push(levels[levels.length - 1][0]);
+  }
+  return out;
+}
+
+// ── Draw ──
+function draw() {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  ctx.clearRect(0, 0, W, H);
+
+  if (pts.length < 2) return;
+
+  const levels = casteljau(pts, t);
+
+  // Curve
+  if (showCurve) {
+    const curve = bezierCurve(pts);
+    ctx.beginPath();
+    ctx.moveTo(curve[0].x, curve[0].y);
+    for (let i = 1; i < curve.length; i++) ctx.lineTo(curve[i].x, curve[i].y);
+    ctx.strokeStyle = '#4ade9a';
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = '#4ade9a';
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // partial curve up to t
+    const idx = Math.round(t * 200);
+    ctx.beginPath();
+    ctx.moveTo(curve[0].x, curve[0].y);
+    for (let i = 1; i <= idx; i++) ctx.lineTo(curve[i].x, curve[i].y);
+    ctx.strokeStyle = 'rgba(249,115,22,0.5)';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  }
+
+  // Skeleton (control polygon)
+  if (showSkeleton) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.strokeStyle = '#2a3330';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // De Casteljau construction lines
+  if (showConstruct) {
+    const layerColors = ['#f97316','#60a8e8','#c084fc','#fb7185'];
+    for (let li = 1; li < levels.length - 1; li++) {
+      const layer = levels[li];
+      const col = layerColors[(li - 1) % layerColors.length];
+      ctx.beginPath();
+      ctx.moveTo(layer[0].x, layer[0].y);
+      for (let i = 1; i < layer.length; i++) ctx.lineTo(layer[i].x, layer[i].y);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.55;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // small dots on layer
+      layer.forEach(p => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.75;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      });
+    }
+  }
+
+  // Control points
+  pts.forEach((p, i) => {
+    const col = COLORS[i % COLORS.length];
+    // halo
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+    ctx.fillStyle = `color-mix(in srgb, ${col} 12%, transparent)`;
+    ctx.fill();
+    // outer ring
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // inner fill
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    // label
+    ctx.font = `500 11px IBM Plex Mono, monospace`;
+    ctx.fillStyle = col;
+    ctx.fillText(`P${i}`, p.x + 12, p.y - 10);
+  });
+
+  // Current point on curve B(t)
+  const Bt = levels[levels.length - 1][0];
+  ctx.beginPath();
+  ctx.arc(Bt.x, Bt.y, 7, 0, Math.PI * 2);
+  ctx.fillStyle = '#f97316';
+  ctx.shadowColor = '#f97316';
+  ctx.shadowBlur = 16;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  // label — stroke as background, fill as foreground
+  const label = `B(${t.toFixed(2)})`;
+  ctx.font = `500 11px IBM Plex Mono, monospace`;
+  ctx.textBaseline = 'alphabetic';
+  const lx = Bt.x + 16, ly = Bt.y - 14;
+  ctx.strokeStyle = 'rgba(13,15,14,0.95)';
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.strokeText(label, lx, ly);
+  ctx.fillStyle = '#f97316';
+  ctx.fillText(label, lx, ly);
+
+  // t line from axis
+  ctx.beginPath();
+  ctx.moveTo(Bt.x, Bt.y);
+  ctx.strokeStyle = 'rgba(249,115,22,0.25)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  updatePanel(levels);
+}
+
+// ── Panel ──
+function updatePanel(levels) {
+  // t display
+  const tInput = document.getElementById('t-display');
+  if (document.activeElement !== tInput) tInput.value = t.toFixed(3);
+
+  // coord grid
+  const grid = document.getElementById('coord-grid');
+  grid.innerHTML = `
+    <div class="coord-head"></div>
+    <div class="coord-head">X</div>
+    <div class="coord-head">Y</div>
+  `;
+  pts.forEach((p, i) => {
+    const col = COLORS[i % COLORS.length];
+    grid.innerHTML += `
+      <div class="coord-label" style="color:${col}">P${i}</div>
+      <div class="coord-x">${Math.round(p.x)}</div>
+      <div class="coord-y">${Math.round(p.y)}</div>
+    `;
+  });
+
+  // casteljau steps
+  const stepList = document.getElementById('step-list');
+  stepList.innerHTML = '';
+  const layerColors = ['#4ade9a','#f97316','#60a8e8','#c084fc','#fb7185'];
+  for (let li = 1; li < levels.length; li++) {
+    const layer = levels[li];
+    const col = layerColors[li % layerColors.length];
+    const label = li === levels.length - 1 ? 'B(t) — נקודה על העקומה' : `שלב ${li} — ${layer.length} נקודות`;
+    const el = document.createElement('div');
+    el.className = 'step';
+    el.style.borderRightColor = col;
+    el.innerHTML = `
+      <div class="step-dot" style="background:${col}"></div>
+      <div class="step-text">${label}</div>
+      <div class="step-val">${layer.length === 1 ? `(${Math.round(layer[0].x)}, ${Math.round(layer[0].y)})` : ''}</div>
+    `;
+    stepList.appendChild(el);
+  }
+
+  // formula
+  updateFormula();
+}
+
+function updateFormula() {
+  const box = document.getElementById('formula-box');
+  const n = degree;
+  const formulas = {
+    2: `<div class="f-title">עקומה ריבועית (n=2)</div>
+        <div class="f-line">B(t) =</div>
+        <div class="f-line">&nbsp; <span class="f-num">(1−t)²</span> · <span class="f-p">P₀</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">2(1−t)t</span> · <span class="f-p2">P₁</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">t²</span> · <span class="f-p3">P₂</span></div>`,
+    3: `<div class="f-title">עקומה קובית (n=3)</div>
+        <div class="f-line">B(t) =</div>
+        <div class="f-line">&nbsp; <span class="f-num">(1−t)³</span> · <span class="f-p">P₀</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">3(1−t)²t</span> · <span class="f-p2">P₁</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">3(1−t)t²</span> · <span class="f-p3">P₂</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">t³</span> · <span class="f-p4">P₃</span></div>`,
+    4: `<div class="f-title">דרגה 4 (n=4)</div>
+        <div class="f-line">B(t) =</div>
+        <div class="f-line">&nbsp; <span class="f-num">(1−t)⁴</span> · <span class="f-p">P₀</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">4(1−t)³t</span> · <span class="f-p2">P₁</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">6(1−t)²t²</span> · <span class="f-p3">P₂</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">4(1−t)t³</span> · <span class="f-p4">P₃</span></div>
+        <div class="f-line">&nbsp;+ <span class="f-num">t⁴</span> · <span class="f-p" style="color:#fbbf24">P₄</span></div>`,
+  };
+  box.innerHTML = formulas[n] || formulas[3];
+}
+
+// ── Interaction ──
+function getPos(e) {
+  const r = canvas.getBoundingClientRect();
+  const src = e.touches ? e.touches[0] : e;
+  return { x: src.clientX - r.left, y: src.clientY - r.top };
+}
+
+function hitTest(pos) {
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const dx = pts[i].x - pos.x, dy = pts[i].y - pos.y;
+    if (Math.sqrt(dx*dx + dy*dy) < 16) return i;
+  }
+  return -1;
+}
+
+canvas.addEventListener('mousedown', e => {
+  const pos = getPos(e);
+  dragging = hitTest(pos);
+  if (dragging === -1) {
+    // add point not supported in fixed-degree mode
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (dragging === -1) return;
+  const pos = getPos(e);
+  pts[dragging].x = pos.x;
+  pts[dragging].y = pos.y;
+  draw();
+});
+
+canvas.addEventListener('mouseup', () => { dragging = -1; });
+canvas.addEventListener('mouseleave', () => { dragging = -1; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const pos = getPos(e);
+  dragging = hitTest(pos);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (dragging === -1) return;
+  const pos = getPos(e);
+  pts[dragging].x = pos.x;
+  pts[dragging].y = pos.y;
+  draw();
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { dragging = -1; });
+
+// ── Slider ──
+const slider = document.getElementById('t-slider');
+slider.addEventListener('input', () => {
+  t = parseFloat(slider.value);
+  draw();
+});
+
+// ── Manual t input ──
+const tInput = document.getElementById('t-display');
+tInput.addEventListener('input', () => {
+  const v = parseFloat(tInput.value);
+  if (isNaN(v)) return;
+  t = Math.min(1, Math.max(0, v));
+  slider.value = t;
+  draw();
+});
+tInput.addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp')   { e.preventDefault(); t = Math.min(1, t + 0.01); slider.value = t; tInput.value = t.toFixed(3); draw(); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); t = Math.max(0, t - 0.01); slider.value = t; tInput.value = t.toFixed(3); draw(); }
+});
+
+// ── Animate ──
+const animBtn = document.getElementById('animate-btn');
+animBtn.addEventListener('click', () => {
+  animRunning = !animRunning;
+  animBtn.textContent = animRunning ? '⏸ עצור' : '▶ הנפש';
+  animBtn.classList.toggle('running', animRunning);
+  if (animRunning) animate();
+  else cancelAnimationFrame(animRAF);
+});
+
+function animate() {
+  t += animDir * 0.005;
+  if (t >= 1) { t = 1; animDir = -1; }
+  if (t <= 0) { t = 0; animDir = 1; }
+  slider.value = t;
+  draw();
+  if (animRunning) animRAF = requestAnimationFrame(animate);
+}
+
+// ── Degree buttons ──
+document.getElementById('degree-btns').addEventListener('click', e => {
+  const btn = e.target.closest('[data-n]');
+  if (!btn) return;
+  degree = parseInt(btn.dataset.n);
+  document.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('active', b === btn));
+  pts = defaultPoints(degree);
+  draw();
+});
+
+// ── Toggle buttons ──
+document.getElementById('toggle-skeleton').addEventListener('click', function() {
+  showSkeleton = !showSkeleton;
+  this.classList.toggle('active', showSkeleton);
+  draw();
+});
+document.getElementById('toggle-construct').addEventListener('click', function() {
+  showConstruct = !showConstruct;
+  this.classList.toggle('active', showConstruct);
+  draw();
+});
+document.getElementById('toggle-curve').addEventListener('click', function() {
+  showCurve = !showCurve;
+  this.classList.toggle('active', showCurve);
+  draw();
+});
+
+// ── Reset ──
+document.getElementById('btn-reset').addEventListener('click', () => {
+  pts = defaultPoints(degree);
+  draw();
+});
+
+// ── Init ──
+resize();
+</script>
+</body>
+</html>

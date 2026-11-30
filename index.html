@@ -13,6 +13,8 @@
     .dcard .edit { font: inherit; font-size: .85rem; background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 3px 12px; cursor: pointer; color: var(--ink); text-decoration: none; align-self: flex-start; margin-top: 8px; }
     .dcard .edit:hover { background: var(--ink); color: var(--cream); }
     .editmode { display: none; background: #fbe3d4; color: #7a2a08; border-radius: 4px; padding: 8px 14px; margin-bottom: 18px; font-size: .95rem; }
+  .grp-title { margin: 44px 0 6px; font-size: 1.5rem; }
+    .grp-note { margin: 0 0 16px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -24,21 +26,30 @@
     <main>
       <div class="editmode" id="editmode">מצב עריכה פעיל: אפשר לערוך מצגות וליצור חדשות.</div>
       <div class="decks" id="decks"></div>
+      <h2 class="grp-title" id="grp-title" hidden>מצגות לא ממויינות</h2>
+      <p class="grp-note" id="grp-note" hidden>מצגות שהומרו מקבצי PowerPoint. אפשר להעתיק מהן שקפים למצגות חדשות דרך הכפתור ״ייבא שקפים״ בעורך.</p>
+      <div class="decks" id="decks-unsorted"></div>
     </main>
   </div>
   <script src="decks/manifest.js"></script>
   <script>
     const root = document.getElementById('decks');
+    const rootU = document.getElementById('decks-unsorted');
     const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     let canEdit = false;
 
     function draw() {
       root.replaceChildren();
+      rootU.replaceChildren();
+      const unsorted = window.MANIFEST.filter((m) => m.group === 'unsorted');
+      document.getElementById('grp-title').hidden = document.getElementById('grp-note').hidden = !unsorted.length;
       window.MANIFEST.forEach((m) => {
         const live = !!m.id;
         const card = mk(live ? 'a' : 'div', 'dcard ' + (live ? 'live' : 'soon'));
         if (live) card.href = 'deck.html?d=' + encodeURIComponent(m.id);
-        card.append(mk('div', 'no', m.n), mk('h3', '', m.title), mk('div', 'meta', m.date + (m.desc ? ' · ' + m.desc : '')), mk('div', 'go', live ? 'פתח מצגת ←' : 'בקרוב'));
+        const un = m.group === 'unsorted';
+        if (!un) card.append(mk('div', 'no', m.n));
+        card.append(mk('h3', '', m.title), mk('div', 'meta', [m.date, m.desc].filter(Boolean).join(' · ')), mk('div', 'go', live ? 'פתח מצגת ←' : 'בקרוב'));
         if (canEdit) {
           if (live) {
             const a = mk('a', 'edit', 'ערוך');
@@ -59,7 +70,7 @@
             card.append(b);
           }
         }
-        root.append(card);
+        (un ? rootU : root).append(card);
       });
     }
     draw();

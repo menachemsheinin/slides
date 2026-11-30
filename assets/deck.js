@@ -163,7 +163,7 @@
         h('div', { class: 'cap' }, h('b', {}, i + 1), h('span', {}, window.Slides.titleOf(s)))));
       ovThumbs.push({ th, def: s, built: false });
       const steps = [...el.querySelectorAll('[data-step]')].reduce((m, e) => Math.max(m, Number(e.dataset.step)), 0);
-      return { def: s, el, steps };
+      return { def: s, el, steps, auto: !!s.auto };
     });
 
     // מצב ייצוא (?export=1): כל השקפים ברצף, כל הרכיבים גלויים, בלי כפתורים. משמש להדפסה ל-PDF בשרת העריכה
@@ -178,10 +178,11 @@
       };
       slides.forEach((s) => {
         s.el.classList.add('on');
-        s.el.querySelectorAll('[data-step]').forEach((n) => n.classList.add('on'));
+        s.el.querySelectorAll('[data-step]').forEach((n) => n.classList.toggle('on', n.dataset.stepoff === undefined));
+          el.querySelectorAll('[data-at]').forEach((n) => n.classList.toggle('on', n.dataset.off === undefined));
         s.el.querySelectorAll('a[href*="/embed/"]').forEach((a) => { a.href = watchUrl(a.href).url; });
         s.el.querySelectorAll('iframe, video').forEach((n) => {
-          const src = n.getAttribute('src') || '';
+          const src = n.getAttribute('src') || n.dataset.autosrc || '';
           const w = /^https?:\/\//.test(src) ? watchUrl(src) : null;
           const play = h('span', { class: 'vl-play' });
           const box = w ? h('a', { class: 'vid-link', href: w.url }, play) : h('div', { class: 'vid-link' }, play);
@@ -211,21 +212,72 @@
     }
 
     let cur = 0, step = 0;
+    let asTimer = null;
+
+    // הפעלה אוטומטית של שלבי השקף (כפתור ▶ או מקש P): מתקדם לבד לפי stepTimes (שניות אחרי כל שלב). כל פעולה ידנית עוצרת אותה
+    let apOn = false, apTimer = null;
+    const apBtn = h('button', { onclick: () => apToggle(), title: 'הפעלה אוטומטית (P)' }, '▶ אוטומטי');
+    ctrl.insertBefore(apBtn, ctrl.lastElementChild);
+    const apStop = () => { apOn = false; clearTimeout(apTimer); apTimer = null; apBtn.textContent = '▶ אוטומטי'; };
+    const apSchedule = () => {
+      clearTimeout(apTimer);
+      if (!apOn) return;
+      const sl = slides[cur];
+      if (step >= sl.steps) { apStop(); return; }
+      const t = (sl.def.stepTimes || [])[step];
+      apTimer = setTimeout(() => { if (!apOn) return; step++; render(); apSchedule(); }, (t === undefined ? 4 : t) * 1000);
+    };
+    const apToggle = () => {
+      if (apOn) { apStop(); return; }
+      if (step >= slides[cur].steps) { step = 0; render(); }
+      apOn = true; apBtn.textContent = '⏸ עצור'; apSchedule();
+    };
+
+    // ציר זמן אוטומטי לשקף (auto): רכיבים עם at/off (בשניות) מופיעים ונעלמים לבד. לחיצה מדלגת למצב הסופי של השקף
+    let autoTimers = [], autoCur = -1, autoRunning = false, instantNext = false;
+    const autoStop = () => { autoTimers.forEach(clearTimeout); autoTimers = []; autoRunning = false; };
+    const autoFinal = (sl) => sl.el.querySelectorAll('[data-at]').forEach((e) => e.classList.toggle('on', e.dataset.off === undefined));
+    const autoStart = (sl) => {
+      autoStop();
+      sl.el.querySelectorAll('[data-at]').forEach((e) => e.classList.remove('on'));
+      autoRunning = true; let maxT = 0;
+      sl.el.querySelectorAll('[data-at]').forEach((e) => {
+        const at = Number(e.dataset.at) * 1000; maxT = Math.max(maxT, at);
+        autoTimers.push(setTimeout(() => e.classList.add('on'), at));
+        if (e.dataset.off !== undefined) { const off = Number(e.dataset.off) * 1000; maxT = Math.max(maxT, off); autoTimers.push(setTimeout(() => e.classList.remove('on'), off)); }
+      });
+      autoTimers.push(setTimeout(() => { autoRunning = false; }, maxT + 3500));
+    };
 
     function render() {
       const sl = slides[cur];
       slides.forEach((s, i) => s.el.classList.toggle('on', i === cur));
-      sl.el.querySelectorAll('[data-step]').forEach((e) => e.classList.toggle('on', Number(e.dataset.step) <= step));
+      // סרטון עם התחלה אוטומטית: נטען ומתחיל ברגע ההגעה לשקף, ונעצר (מתפרק) בעזיבה
+      slides.forEach((s, i) => s.el.querySelectorAll('iframe[data-autosrc]').forEach((f) => {
+        if (i === cur) { if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.autosrc); } else if (f.getAttribute('src')) f.removeAttribute('src');
+      }));
+      sl.el.querySelectorAll('[data-step]').forEach((e) => e.classList.toggle('on', Number(e.dataset.step) <= step && (e.dataset.stepoff === undefined || step < Number(e.dataset.stepoff))));
+      if (sl.auto) {
+        if (autoCur !== cur) { autoCur = cur; if (instantNext) { autoStop(); autoFinal(sl); } else autoStart(sl); }
+      } else if (autoCur !== -1) { autoStop(); autoCur = -1; }
+      instantNext = false;
+      // התחלה אוטומטית של שלב ראשון ברגע ההגעה לשקף (השדה autostep = השהיה בשניות)
+      clearTimeout(asTimer);
+      if (sl.def.autostep !== undefined && sl.def.autostep !== '' && step === 0 && sl.steps > 0) {
+        const mine = cur;
+        asTimer = setTimeout(() => { if (cur === mine && step === 0) { step = 1; render(); } }, Number(sl.def.autostep) * 1000);
+      }
       cnt.textContent = cur + 1 + ' / ' + slides.length;
       bar.style.width = ((cur + 1) / slides.length) * 100 + '%';
       if (sl.def.notesHtml) notesBody.innerHTML = window.Slides.sanitizeRich(sl.def.notesHtml);
       else notesBody.textContent = sl.def.notes || '';
+      if (sl.def.type === 'app') notes.classList.remove('on'); // שקף אפליקציה: ההערות לא מכסות את הדף (נפתחות במקש N)
       [...ovGrid.children].forEach((b, i) => b.classList.toggle('cur', i === cur));
       history.replaceState(null, '', '#' + (cur + 1));
     }
-    function go(i, st = 0) { cur = Math.max(0, Math.min(slides.length - 1, i)); step = st; render(); }
-    function next() { if (step < slides[cur].steps) { step++; render(); } else if (cur < slides.length - 1) go(cur + 1); }
-    function prev() { if (step > 0) { step--; render(); } else if (cur > 0) go(cur - 1, slides[cur - 1].steps); }
+    function go(i, st = 0) { apStop(); cur = Math.max(0, Math.min(slides.length - 1, i)); step = st; render(); }
+    function next() { apStop(); if (slides[cur].auto && autoRunning) { autoStop(); autoFinal(slides[cur]); return; } if (step < slides[cur].steps) { step++; render(); } else if (cur < slides.length - 1) go(cur + 1); }
+    function prev() { apStop(); if (step > 0) { step--; render(); } else if (cur > 0) { instantNext = true; go(cur - 1, slides[cur - 1].steps); } }
     // תמונות ממוזערות של השקפים: נבנות בפתיחה הראשונה של הסקירה ומשתנות בקנה מידה לפי רוחב האריח
     function buildOvThumbs() {
       ovThumbs.forEach((t) => {
@@ -267,6 +319,7 @@
       else if (k === 'f' || k === 'F' || k === 'כ') fullscreen();
       else if (k === 'o' || k === 'O' || k === 'ם') toggleOv();
       else if (k === 'n' || k === 'N' || k === 'מ') notes.classList.toggle('on');
+      else if (k === 'p' || k === 'P' || k === 'פ') apToggle();
       else if (k === 'Escape') { toggleOv(false); notes.classList.remove('on'); }
     });
     // גלגלת: למטה = הבא, למעלה = הקודם (עם השהיה כדי לא לדלג על כמה שקופיות בגלילה אחת)

@@ -100,6 +100,78 @@ def fetch_image(url):
     raise ValueError('too many redirects')
 
 
+def find_browser():
+    for p in (r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+              r'C:\Program Files\Google\Chrome\Application\chrome.exe', r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe'):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def export_pdf(deck_id):
+    """מדפיס את המצגת ל-PDF דרך Edge/Chrome ללא ממשק: וקטורי, עם הטקסט והעיצוב כמו בנגן"""
+    import shutil
+    import subprocess
+    import tempfile
+    exe = find_browser()
+    if not exe:
+        raise ValueError('לא נמצא Edge או Chrome במחשב')
+    tmp = tempfile.mkdtemp(prefix='slides-export-')
+    out = os.path.join(tmp, 'deck.pdf')
+    url = 'http://localhost:%d/deck.html?d=%s&export=1' % (PORT, deck_id)
+    try:
+        subprocess.run([exe, '--headless=new', '--disable-gpu', '--no-pdf-header-footer', '--hide-scrollbars', '--force-device-scale-factor=1',
+                        '--user-data-dir=' + os.path.join(tmp, 'profile'), '--virtual-time-budget=30000',
+                        '--print-to-pdf=' + out, url], check=False, timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # ב-Edge התהליך הראשון חוזר מיד והדפדפן ממשיך ברקע: ממתינים עד שהקובץ מופיע וגודלו מפסיק להשתנות
+        last, stable, t0 = -1, 0, time.time()
+        while time.time() - t0 < 240 and stable < 3:
+            time.sleep(0.5)
+            size = os.path.getsize(out) if os.path.exists(out) else 0
+            stable = stable + 1 if size > 1000 and size == last else 0
+            last = size
+        if stable < 3:
+            raise ValueError('הייצוא ל-PDF נכשל')
+        with open(out, 'rb') as f:
+            return f.read()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def export_pptx(deck_id, pdf):
+    """PPTX: כל שקף הוא תמונה ברזולוציה גבוהה של העמוד ב-PDF (עיצוב זהה לחלוטין), עם הערות המרצה"""
+    import io
+    import fitz
+    from pptx import Presentation
+    from pptx.util import Emu
+    with open(deck_path(deck_id), encoding='utf-8') as f:
+        txt = f.read()
+    deck = json.loads(txt[txt.index('= ', txt.index('window.DECKS[')) + 2:txt.rindex(';')])
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Emu(12192000), Emu(6858000)
+    blank = prs.slide_layouts[6]
+    doc = fitz.open(stream=pdf, filetype='pdf')
+    for i, page in enumerate(doc):
+        z = 2560 / page.rect.width
+        pix = page.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False)
+        sl = prs.slides.add_slide(blank)
+        sl.shapes.add_picture(io.BytesIO(pix.tobytes('png')), 0, 0, prs.slide_width, prs.slide_height)
+        # קישורים מה-PDF (למשל לסרטונים) הופכים לצורות שקופות לחיצות ב-PowerPoint
+        k = prs.slide_width / page.rect.width
+        for ln in page.get_links():
+            if ln.get('kind') == fitz.LINK_URI and ln.get('uri'):
+                r = ln['from']
+                shp = sl.shapes.add_shape(1, int(r.x0 * k), int(r.y0 * k), int(r.width * k), int(r.height * k))
+                shp.fill.background()
+                shp.line.fill.background()
+                shp.click_action.hyperlink.address = ln['uri']
+        if i < len(deck['slides']) and deck['slides'][i].get('notes'):
+            sl.notes_slide.notes_text_frame.text = deck['slides'][i]['notes']
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
 CTYPE_EXT = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg'}
 
 
@@ -139,6 +211,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.reply(403, {'error': 'host'})
             if path == '/api/ping':
                 return self.reply(200, {'ok': True})
+            if path == '/api/export':
+                q = urllib.parse.parse_qs(self.path.partition('?')[2])
+                deck_id, fmt = (q.get('d') or [''])[0], (q.get('fmt') or ['pdf'])[0]
+                if not ID_RE.match(deck_id) or fmt not in ('pdf', 'pptx') or not os.path.exists(deck_path(deck_id)):
+                    return self.reply(400, {'error': 'bad request'})
+                try:
+                    pdf = export_pdf(deck_id)
+                    data, ctype = (pdf, 'application/pdf') if fmt == 'pdf' else (
+                        export_pptx(deck_id, pdf), 'application/vnd.openxmlformats-officedocument.presentationml.presentation')
+                except Exception as e:  # noqa: BLE001
+                    return self.reply(500, {'error': str(e)})
+                self.send_response(200)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             return self.reply(404, {'error': 'not found'})
         return super().do_GET()
 

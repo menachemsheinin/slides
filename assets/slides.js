@@ -488,6 +488,8 @@
       { k: 'title', t: 'text', label: 'כותרת (לא חובה)' },
       { k: 'embed', t: 'long', rows: 6, label: 'קוד הטמעה או קישור', help: 'YouTube: שיתוף ← הטמעה ← העתק, ואז הדביקו כאן. עובד גם עם Vimeo, Google Drive וקישור רגיל לסרטון. קוד שמכיל סקריפט (למשל Instagram) לא נתמך.' },
       { k: 'caption', t: 'text', label: 'כיתוב' },
+      { k: 'full', t: 'select', label: 'תצוגה', opts: [['', 'רגילה'], ['1', 'כל העמוד']] },
+      { k: 'autoplay', t: 'select', label: 'התחלה אוטומטית עם ההגעה לשקף', opts: [['', 'לא'], ['1', 'כן']] },
     ],
     blank: () => ({ type: 'video', title: '', embed: '', caption: '', notes: '' }),
     render: (s) => {
@@ -508,11 +510,18 @@
           h('span', { class: 'vid-play' }, '▶'),
           h('span', { class: 'vid-msg' }, 'YouTube לא מתנגן בתוך מצגת שנפתחה כקובץ. לחצו לפתיחה ב-YouTube, או הציגו את המצגת דרך edit.bat'));
       } else {
-        body = h('iframe', {
-          src: p.src, title: p.title || 'סרטון', allowfullscreen: true, loading: 'lazy', referrerpolicy: 'strict-origin-when-cross-origin',
+        // התחלה אוטומטית: הכתובת נטענת רק כשמגיעים לשקף (deck.js), וכך הסרטון מתחיל ברגע ההגעה ונעצר ביציאה
+        const auto = s.autoplay ? { 'data-autosrc': p.src + (p.src.includes('?') ? '&' : '?') + 'autoplay=1' } : { src: p.src };
+        body = h('iframe', Object.assign({
+          title: p.title || 'סרטון', allowfullscreen: true, loading: s.autoplay ? 'eager' : 'lazy', referrerpolicy: 'strict-origin-when-cross-origin',
           allow: 'autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write',
           sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox allow-forms',
-        });
+        }, auto));
+      }
+      if (s.full) { // כל העמוד: בלי כותרת, כיתוב ומסגרת
+        // מגן שקוף מעל הסרטון (חוץ מסרגל הבקרה התחתון): בלעדיו הגלגלת מעל ה-iframe לא מגיעה למצגת ולא מקדמת שקף
+        const shield = h('div', { class: 'vid-shield', style: { position: 'absolute', left: '0', right: '0', top: '0', bottom: '13%', zIndex: 3 }, onclick: (e) => e.stopPropagation() });
+        return [h('div', { class: 'vidbox', style: { position: 'absolute', inset: '0', height: 'auto', border: '0', borderRadius: '0', zIndex: 2 } }, body, shield)];
       }
       return [
         s.title ? h('h2', { style: { marginBottom: '16px' } }, s.title) : null,
@@ -524,8 +533,33 @@
     },
   };
 
+  /* אפליקציה אינטראקטיבית: דף HTML מקומי (למשל assets/apps/bezier.html) שמוטמע כל העמוד בתוך השקף */
+  TYPES.app = {
+    label: 'אפליקציה אינטראקטיבית (דף HTML)',
+    fields: [
+      { k: 'title', t: 'text', label: 'כותרת (לא חובה; בלי כותרת הדף ממלא את כל השקף)' },
+      { k: 'src', t: 'text', label: 'נתיב הדף', help: 'נתיב יחסי, למשל assets/apps/bezier.html' },
+      { k: 'caption', t: 'text', label: 'כיתוב' },
+    ],
+    blank: () => ({ type: 'app', title: '', src: 'assets/apps/', caption: '', notes: '' }),
+    cls: (s) => 's-app' + (s.title ? '' : ' s-app-full'),
+    render: (s) => {
+      const src = String(s.src || '').trim();
+      const ok = src && !/^[a-z]+:/i.test(src) && !src.startsWith('//') && !src.includes('..');
+      const body = ok
+        ? h('iframe', { src, title: s.title || 'אפליקציה', allow: 'fullscreen', sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms' })
+        : h('div', { class: 'vid-empty' }, 'הזינו נתיב יחסי לדף HTML בתוך האתר');
+      if (!s.title) return [h('div', { class: 'vidbox app-box', style: { position: 'absolute', inset: '0', height: 'auto', border: '0', borderRadius: '0', zIndex: 2 } }, body)];
+      return [
+        h('h2', { style: { marginBottom: '16px' } }, s.title),
+        h('div', { class: 'vidbox app-box', style: { height: '560px' } }, body),
+        s.caption ? h('div', { class: 'vid-foot' }, h('span', {}, s.caption)) : null,
+      ];
+    },
+  };
+
   /* מתגים אינטראקטיביים: לוחצים על מתגים ורואים את המספר הבינארי (ואת האות המתאימה) מתעדכנים */
-  const expl = (s) => (s.explain ? h('p', { class: 'sw-explain' }, s.explain) : null);
+  const expl =(s) => (s.explain ? h('p', { class: 'sw-explain' }, s.explain) : null);
   TYPES.switches = {
     label: 'מתגים אינטראקטיביים',
     fields: [
@@ -1426,13 +1460,17 @@
     } else if (it.kind === 'shape') {
       const w = it.w || 100, hh = it.h || 100, fill = it.fill || 'none', stroke = it.stroke || 'none', sw = it.sw || 0;
       let g;
-      if (it.shape === 'line') g = '<line x1="0" y1="0" x2="' + w + '" y2="' + hh + '" stroke="' + stroke + '" stroke-width="' + sw + '" stroke-linecap="round"/>';
+      if (it.shape === 'grad') { /* מעבר צבע */ }
+      else if (it.shape === 'svg') g = sanitizeSvg(it.svg);
+      else if (it.shape === 'line') g = '<line pathLength="1" x1="0" y1="0" x2="' + w + '" y2="' + hh + '" stroke="' + stroke + '" stroke-width="' + sw + '" stroke-linecap="round"/>';
       else if (it.shape === 'path') g = '<path d="' + String(it.path || '').replace(/"/g, '') + '" fill="' + (it.fill || 'none') + '" stroke="' + stroke + '" stroke-width="' + sw + '" stroke-linecap="round" vector-effect="non-scaling-stroke" transform="scale(' + (w / (it.vw || w)) + ' ' + (hh / (it.vh || hh)) + ')"/>';
       else { // חץ ימינה (הפוך בעזרת flip)
         const head = Math.min(w, hh) * 0.5, top = hh * 0.25, bot = hh * 0.75, nk = Math.max(0, w - head);
         g = '<polygon points="0,' + top + ' ' + nk + ',' + top + ' ' + nk + ',0 ' + w + ',' + hh / 2 + ' ' + nk + ',' + hh + ' ' + nk + ',' + bot + ' 0,' + bot + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '" stroke-linejoin="round"/>';
       }
-      inner = h('div', { html: '<svg width="' + w + '" height="' + hh + '" viewBox="0 0 ' + w + ' ' + hh + '" style="overflow:visible;display:block" xmlns="http://www.w3.org/2000/svg">' + g + '</svg>' });
+      if (it.shape === 'grad') inner = h('div', { style: { width: '100%', height: '100%', background: String(it.grad || '').replace(/[;{}<>]/g, '') } });
+      else if (it.shape === 'svg') inner = h('div', { html: '<svg width="' + w + '" height="' + hh + '" viewBox="0 0 ' + (it.vw || w) + ' ' + (it.vh || hh) + '" preserveAspectRatio="none" style="display:block" xmlns="http://www.w3.org/2000/svg">' + g + '</svg>' });
+      else inner = h('div', { html: '<svg width="' + w + '" height="' + hh + '" viewBox="0 0 ' + w + ' ' + hh + '" style="overflow:visible;display:block" xmlns="http://www.w3.org/2000/svg">' + g + '</svg>' });
     } else {
       Object.assign(st, {
         fontSize: (it.size || 40) + 'px', fontWeight: it.bold ? 700 : 400, color: it.color || '#0A0A0A', textAlign: it.align || 'right',
@@ -1446,7 +1484,14 @@
     }
     const tf = [it.rot ? 'rotate(' + it.rot + 'deg)' : '', it.flip === 'h' ? 'scaleX(-1)' : ''].filter(Boolean).join(' ');
     if (tf) st.transform = tf;
-    return h('div', { class: 'ci ci-' + (it.kind || 'text'), 'data-i': i, style: st }, inner);
+    const el = h('div', { class: 'ci ci-' + (it.kind || 'text'), 'data-i': i, style: st }, inner);
+    if (it.step !== undefined && it.step !== '' && it.step !== null) { el.classList.add('step'); el.dataset.step = it.step; if (it.draw) el.classList.add('draw');  if (it.fade) el.classList.add('fade'); if (it.dur) el.style.transitionDuration = it.dur + 's'; if (it.stepoff) el.dataset.stepoff = it.stepoff; if (it.delay) el.style.setProperty('--d', it.delay + 's'); if (it.wipe) el.classList.add('wipe-' + it.wipe); if (it.zoom) el.classList.add('zoomin'); if (it.gw) { el.classList.add('morph'); if (it.gw == (it.w || 200) && (it.gh || it.h) == it.h) el.classList.add('morph-move'); if (it.fade) el.classList.add('morph-fade'); el.style.transitionProperty = it.fade ? 'transform, opacity' : 'transform'; el.style.setProperty('--md', (it.dur || 1.6) + 's'); const w0 = it.w || 200, h0 = it.h || 200; el.style.setProperty('--tx', ((it.gx || 0) - (it.x || 0)) + 'px'); el.style.setProperty('--ty', ((it.gy || 0) - (it.y || 0)) + 'px'); el.style.setProperty('--sx', it.gw / w0); el.style.setProperty('--sy', (it.gh || h0) / h0); } }
+    if (it.edge) el.classList.add('edge-' + it.edge);
+    if (it.kb) el.classList.add('kb');
+    if (it.filter) el.style.filter = String(it.filter).replace(/[;{}<>]/g, '');
+    if (it.mask) { const mk = String(it.mask).replace(/[;{}<>]/g, ''); el.style.webkitMaskImage = mk; el.style.maskImage = mk; }
+    if (it.at !== undefined && it.at !== '') { el.classList.add('step'); el.dataset.at = it.at; if (it.off !== undefined && it.off !== '') el.dataset.off = it.off; if (it.fade) el.classList.add('fade'); if (it.wipe) el.classList.add('wipe-' + it.wipe); if (it.dur) el.style.transitionDuration = it.dur + 's'; }
+    return el;
   };
   TYPES.canvas = {
     label: 'שקף חופשי (גרירה)',
@@ -1488,8 +1533,36 @@
     return out.innerHTML;
   };
 
+  /* SVG וקטורי בשקף חופשי (shape 'svg'): רק צורות בסיסיות ותכונות ציור. כל השאר (script, on*, href, style) נמחק */
+  const SVG_TAGS = new Set(['g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path']);
+  const SVG_ATTRS = new Set(['x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2', 'points', 'd', 'fill', 'stroke',
+    'stroke-width', 'opacity', 'fill-opacity', 'stroke-opacity', 'transform', 'stroke-linejoin', 'stroke-linecap', 'stroke-dasharray']);
+  const sanitizeSvg = (src) => {
+    let doc;
+    try { doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + String(src || '') + '</svg>', 'image/svg+xml'); } catch (e) { return ''; }
+    if (doc.querySelector('parsererror')) return '';
+    const walk = (node) => {
+      let out = '';
+      node.childNodes.forEach((n) => {
+        if (n.nodeType !== 1) return;
+        const tag = n.localName;
+        if (!SVG_TAGS.has(tag)) return;
+        let attrs = '';
+        for (const a of n.attributes) {
+          if (!SVG_ATTRS.has(a.name)) continue;
+          const v = String(a.value).replace(/[<>"&]/g, '');
+          if (/url\(|javascript:/i.test(v)) continue;
+          attrs += ' ' + a.name + '="' + v + '"';
+        }
+        out += '<' + tag + attrs + '>' + walk(n) + '</' + tag + '>';
+      });
+      return out;
+    };
+    return walk(doc.documentElement);
+  };
+
   const Slides = {
-    COLORS, COLOR_OPTS, TYPES, parseEmbed, sanitizeRich,
+    COLORS, COLOR_OPTS, TYPES, parseEmbed, sanitizeRich, sanitizeSvg,
     // שקף תמונה ישן (שדה src אחד) הופך לרשימת תמונות
     normalize: (s) => {
       if (s && s.type === 'image' && !Array.isArray(s.items)) {
