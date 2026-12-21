@@ -48,7 +48,9 @@ window.MANIFEST = [
   {
     "n": 8,
     "date": "15.12",
-    "title": "התפתחות עולם הרינדור"
+    "title": "Folding in Architecture",
+    "id": "08-folding",
+    "desc": "Deconstructivism, Folding ו-Blobs: מהקפלים ועד NURBS"
   },
   {
     "n": 9,
